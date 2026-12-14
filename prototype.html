@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SwiftRiot Prototype</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #1a1a1a;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 20px;
+      font-size: 14px;
+    }
+    .tray-anchor {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 10000;
+    }
+    .tray-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      background: #303030;
+      border: 1px solid #3a3a3a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .tray-icon:hover {
+      border-color: #612E78;
+      box-shadow: 0 0 0 1px #612E78;
+    }
+    .tray-icon svg { width: 18px; height: 18px; fill: #612E78; }
+    .popup {
+      position: absolute;
+      bottom: 44px;
+      right: 0;
+      width: 320px;
+      background: #303030;
+      border: 1px solid #3a3a3a;
+      border-radius: 8px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4), 0 0 0 1px rgba(97,46,120,0.1);
+      overflow: hidden;
+      display: none;
+      flex-direction: column;
+      animation: slideUp 0.15s ease-out;
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .popup.open { display: flex; }
+    .popup-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-bottom: 1px solid #3a3a3a;
+    }
+    .popup-title {
+      font-weight: 600;
+      color: #e8e8e8;
+      font-size: 13px;
+      letter-spacing: 0.3px;
+    }
+    .settings-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: #888;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s ease;
+    }
+    .settings-btn:hover {
+      background: #3a3a3a;
+      border-color: #444;
+      color: #612E78;
+    }
+    .account-list { list-style: none; max-height: 340px; overflow-y: auto; }
+    .account-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      cursor: pointer;
+      transition: background 0.1s ease;
+      border-bottom: 1px solid #2a2a2a;
+    }
+    .account-item:last-child { border-bottom: none; }
+    .account-item:hover { background: #363636; }
+    .account-item.active { background: #2d2530; }
+    .indicator {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #4a4a4a;
+      flex-shrink: 0;
+      transition: background 0.2s ease, box-shadow 0.2s ease;
+    }
+    .indicator.active {
+      background: #612E78;
+      box-shadow: 0 0 8px #612E78, 0 0 16px #612E78;
+    }
+    .account-info { flex: 1; min-width: 0; }
+    .account-label { font-weight: 500; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .account-meta { font-size: 11px; color: #777; margin-top: 2px; display: flex; gap: 8px; }
+    .game-badge {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      text-transform: uppercase;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
+    .game-badge.valorant { background: #ff465522; color: #ff4655; }
+    .game-badge.lol { background: #c89b3c22; color: #c89b3c; }
+    .add-account-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 14px;
+      color: #888;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      border-top: 1px solid #3a3a3a;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .add-account-btn:hover { color: #612E78; background: #363636; }
+    .add-account-btn svg { width: 18px; height: 18px; }
+    /* Modal */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.7);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 10001;
+      padding: 20px;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: #303030;
+      border: 1px solid #3a3a3a;
+      border-radius: 10px;
+      width: 100%;
+      max-width: 400px;
+      padding: 20px;
+      animation: slideUp 0.2s ease-out;
+    }
+    .modal h3 { color: #fff; font-size: 16px; font-weight: 600; margin-bottom: 16px; }
+    .form-group { margin-bottom: 14px; }
+    .form-group label { display: block; font-size: 12px; color: #aaa; margin-bottom: 6px; font-weight: 500; }
+    .form-group input, .form-group select {
+      width: 100%;
+      padding: 10px 12px;
+      background: #1a1a1a;
+      border: 1px solid #3a3a3a;
+      border-radius: 6px;
+      color: #fff;
+      font-size: 13px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .form-group input:focus, .form-group select:focus {
+      outline: none;
+      border-color: #612E78;
+      box-shadow: 0 0 0 2px rgba(97,46,120,0.2);
+    }
+    .form-group input::placeholder { color: #555; }
+    .form-row { display: flex; gap: 10px; }
+    .form-row .form-group { flex: 1; margin-bottom: 0; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+    .btn {
+      padding: 10px 20px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      border: none;
+    }
+    .btn-primary {
+      background: #612E78;
+      color: #fff;
+    }
+    .btn-primary:hover { background: #7a3a9a; }
+    .btn-secondary {
+      background: #3a3a3a;
+      color: #ccc;
+      border: 1px solid #444;
+    }
+    .btn-secondary:hover { background: #444; color: #fff; }
+    .toast {
+      position: fixed;
+      bottom: 70px;
+      right: 20px;
+      background: #303030;
+      border: 1px solid #3a3a3a;
+      border-radius: 8px;
+      padding: 12px 16px;
+      color: #fff;
+      font-size: 13px;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+      animation: slideIn 0.2s ease-out;
+    }
+    @keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+    .toast.show { display: flex; }
+    .toast.success { border-color: #2e7d32; }
+    .toast svg { width: 18px; height: 18px; fill: #2e7d32; }
+  </style>
+</head>
+<body>
+  <div class="tray-anchor">
+    <div class="tray-icon" id="trayIcon" aria-label="SwiftRiot" role="button" tabindex="0">
+      <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+    </div>
+    <div class="popup" id="popup" role="menu">
+      <div class="popup-header">
+        <span class="popup-title">SwiftRiot</span>
+        <button class="settings-btn" id="settingsBtn" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+      <ul class="account-list" id="accountList" role="listbox">
+        <li class="account-item active" data-id="1" role="option">
+          <span class="indicator active" aria-label="Active account"></span>
+          <div class="account-info">
+            <div class="account-label">Main — TenZ</div>
+            <div class="account-meta"><span class="game-badge valorant">Valorant</span><span>NA</span></div>
+          </div>
+        </li>
+        <li class="account-item" data-id="2" role="option">
+          <span class="indicator" aria-label="Inactive account"></span>
+          <div class="account-info">
+            <div class="account-label">Smurf — CyberAthlete</div>
+            <div class="account-meta"><span class="game-badge valorant">Valorant</span><span>EUW</span></div>
+          </div>
+        </li>
+        <li class="account-item" data-id="3" role="option">
+          <span class="indicator" aria-label="Inactive account"></span>
+          <div class="account-info">
+            <div class="account-label">LoL Main — Faker</div>
+            <div class="account-meta"><span class="game-badge lol">League</span><span>KR</span></div>
+          </div>
+        </li>
+      </ul>
+      <button class="add-account-btn" id="addAccountBtn" aria-label="Add account">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        Add account
+      </button>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="modalOverlay" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal">
+      <h3 id="modalTitle">Add Riot Account</h3>
+      <form id="addAccountForm">
+        <div class="form-group">
+          <label for="label">Account label</label>
+          <input type="text" id="label" name="label" placeholder="e.g. Main, Smurf, LoL KR" required>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="username">Username / Email</label>
+            <input type="text" id="username" name="username" placeholder="your@email.com" required>
+          </div>
+          <div class="form-group">
+            <label for="password">Password</label>
+            <input type="password" id="password" name="password" placeholder="••••••••" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="game">Game</label>
+          <select id="game" name="game" required>
+            <option value="">Select game</option>
+            <option value="valorant">Valorant</option>
+            <option value="lol">League of Legends</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="region">Region (optional)</label>
+          <select id="region" name="region">
+            <option value="">Auto-detect</option>
+            <option value="na">NA</option>
+            <option value="euw">EUW</option>
+            <option value="eune">EUNE</option>
+            <option value="kr">KR</option>
+            <option value="br">BR</option>
+            <option value="latam">LATAM</option>
+            <option value="oce">OCE</option>
+          </select>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Account</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+    <span id="toastText">Account saved</span>
+  </div>
+
+  <script>
+    // State
+    let accounts = [
+      { id: 1, label: 'Main — TenZ', username: 'tenz@email.com', game: 'valorant', region: 'na', active: true },
+      { id: 2, label: 'Smurf — CyberAthlete', username: 'smurf@email.com', game: 'valorant', region: 'euw', active: false },
+      { id: 3, label: 'LoL Main — Faker', username: 'faker@email.com', game: 'lol', region: 'kr', active: false },
+    ];
+    let nextId = 4;
+    let popupOpen = false;
+
+    // Elements
+    const trayIcon = document.getElementById('trayIcon');
+    const popup = document.getElementById('popup');
+    const accountList = document.getElementById('accountList');
+    const addAccountBtn = document.getElementById('addAccountBtn');
+    const modalOverlay = document.getElementById('modalOverlay');
+    const addAccountForm = document.getElementById('addAccountForm');
+    const cancelBtn = document.getElementById('cancelBtn');
+    const settingsBtn = document.getElementById('settingsBtn');
+    const toast = document.getElementById('toast');
+    const toastText = document.getElementById('toastText');
+
+    // Render account list
+    function renderAccounts() {
+      accountList.innerHTML = accounts.map(acc => `
+        <li class="account-item ${acc.active ? 'active' : ''}" data-id="${acc.id}" role="option">
+          <span class="indicator ${acc.active ? 'active' : ''}" aria-label="${acc.active ? 'Active' : 'Inactive'} account"></span>
+          <div class="account-info">
+            <div class="account-label">${escapeHtml(acc.label)}</div>
+            <div class="account-meta">
+              <span class="game-badge ${acc.game}">${acc.game === 'valorant' ? 'Valorant' : 'League'}</span>
+              <span>${escapeHtml(acc.region?.toUpperCase() || 'Auto')}</span>
+            </div>
+          </div>
+        </li>
+      `).join('');
+
+      // Re-attach click handlers
+      accountList.querySelectorAll('.account-item').forEach(item => {
+        item.addEventListener('click', () => switchAccount(parseInt(item.dataset.id)));
+      });
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    // Toggle popup
+    function togglePopup() {
+      popupOpen = !popupOpen;
+      popup.classList.toggle('open', popupOpen);
+    }
+
+    function closePopup() {
+      popupOpen = false;
+      popup.classList.remove('open');
+    }
+
+    // Switch account
+    function switchAccount(id) {
+      accounts = accounts.map(acc => ({ ...acc, active: acc.id === id }));
+      renderAccounts();
+      showToast(`Switched to ${accounts.find(a => a.id === id).label}`);
+      closePopup();
+      // In real app: launch Riot Client with UI automation here
+    }
+
+    // Show modal
+    function showModal() {
+      modalOverlay.classList.add('open');
+      document.getElementById('label').focus();
+    }
+
+    function hideModal() {
+      modalOverlay.classList.remove('open');
+      addAccountForm.reset();
+    }
+
+    // Save account
+    addAccountForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const formData = new FormData(addAccountForm);
+      const newAccount = {
+        id: nextId++,
+        label: formData.get('label').trim(),
+        username: formData.get('username').trim(),
+        password: formData.get('password'), // In real app: encrypt & store in Credential Manager
+        game: formData.get('game'),
+        region: formData.get('region') || null,
+        active: false,
+      };
+      accounts.push(newAccount);
+      renderAccounts();
+      hideModal();
+      showToast('Account saved');
+    });
+
+    // Toast
+    function showToast(message) {
+      toastText.textContent = message;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 2500);
+    }
+
+    // Event listeners
+    trayIcon.addEventListener('click', togglePopup);
+    trayIcon.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togglePopup(); } });
+    addAccountBtn.addEventListener('click', (e) => { e.stopPropagation(); showModal(); });
+    cancelBtn.addEventListener('click', hideModal);
+    modalOverlay.addEventListener('click', (e) => { if (e.target === modalOverlay) hideModal(); });
+    settingsBtn.addEventListener('click', (e) => { e.stopPropagation(); showToast('Settings — not implemented in prototype'); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { hideModal(); closePopup(); } });
+    document.addEventListener('click', (e) => { if (popupOpen && !popup.contains(e.target) && !trayIcon.contains(e.target)) closePopup(); });
+
+    // Initial render
+    renderAccounts();
+
+    // Simulate "launch game" on double-click for demo
+    accountList.addEventListener('dblclick', (e) => {
+      const item = e.target.closest('.account-item');
+      if (item) {
+        const id = parseInt(item.dataset.id);
+        const acc = accounts.find(a => a.id === id);
+        showToast(`Launching ${acc.game === 'valorant' ? 'Valorant' : 'League of Legends'} as ${acc.label}...`);
+      }
+    });
+  </script>
+</body>
+</html>
