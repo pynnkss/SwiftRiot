@@ -3,10 +3,12 @@ use tauri::{AppHandle, Runtime};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{
-    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMNCRP_DISABLED, DWMWA_BORDER_COLOR,
-    DWMWA_NCRENDERING_POLICY, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DwmEnableBlurBehindWindow, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWM_BB_ENABLE, DWM_BLURBEHIND,
     DWMWCP_DONOTROUND,
 };
+use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
     HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ,
@@ -119,6 +121,14 @@ pub fn write_launch_on_startup(enabled: bool) -> Result<(), String> {
 
 pub fn fix_transparent_window_border(hwnd: HWND) {
     unsafe {
+        // Disable Win7-style blur behind (which creates frosted noise on Windows 11 rounded corners)
+        let bb = DWM_BLURBEHIND {
+            dwFlags: DWM_BB_ENABLE,
+            fEnable: false.into(),
+            ..Default::default()
+        };
+        let _ = DwmEnableBlurBehindWindow(hwnd, &bb);
+
         // Never combine WS_EX_LAYERED with WebView2 DirectComposition transparency;
         // doing so leaves a white GDI redirection rectangle behind rounded corners on focus changes.
         let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -206,8 +216,9 @@ pub async fn resize_window_anchored_impl(
     let (phys_x, phys_y) = calculate_tray_anchored_position(phys_w, phys_h, scale_factor)?;
 
     unsafe {
+        let hwnd_raw = HWND(hwnd.0 as *mut _);
         SetWindowPos(
-            HWND(hwnd.0 as *mut _),
+            hwnd_raw,
             Some(HWND_TOPMOST),
             phys_x,
             phys_y,
@@ -216,6 +227,13 @@ pub async fn resize_window_anchored_impl(
             SWP_NOACTIVATE | SWP_NOZORDER,
         )
         .map_err(|_| "SetWindowPos failed".to_string())?;
+
+        // Physically clip HWND to match CSS border-radius (16px) so Windows DWM cannot render white corners
+        let ellipse = (32.0 * scale_factor).round() as i32;
+        let rgn = CreateRoundRectRgn(0, 0, phys_w + 1, phys_h + 1, ellipse, ellipse);
+        if !rgn.is_invalid() && SetWindowRgn(hwnd_raw, Some(rgn), true) == 0 {
+            let _ = DeleteObject(rgn.into());
+        }
     }
 
     Ok(())

@@ -3,13 +3,20 @@ use std::os::windows::ffi::OsStringExt;
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
-use windows::core::{BOOL, PWSTR};
+use windows::core::{BOOL, BSTR, Interface, PWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+};
 use windows::Win32::System::Threading::{
     AttachThreadInput, CreateProcessW, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
     PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, PROCESS_NAME_FORMAT,
     PROCESS_QUERY_LIMITED_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW,
+};
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
+    IUIAutomationValuePattern, TreeScope_Descendants, UIA_ButtonControlTypeId,
+    UIA_EditControlTypeId, UIA_InvokePatternId, UIA_ValuePatternId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
@@ -48,13 +55,12 @@ pub async fn launch_and_login(
     target: LaunchTarget,
     app: AppHandle,
 ) -> Result<(), String> {
-    let client_path = get_riot_client_path(Some(&app)).ok_or_else(|| {
+    let _client_path = get_riot_client_path(Some(&app)).ok_or_else(|| {
         format!(
             "Riot Client not found. Please install Riot Client to launch {}.",
             get_launch_target_name(target)
         )
     })?;
-    let launch_args = get_launch_args(target);
     let target_name = get_launch_target_name(target);
 
     if let Ok(mut launching) = APP_STATE.is_launching.lock() {
@@ -69,56 +75,6 @@ pub async fn launch_and_login(
             "status": "launching",
             "message": format!("Opening {}...", target_name),
             "progress": 15
-        }),
-    );
-
-    terminate_existing_riot_processes();
-
-    let cmd = if launch_args.is_empty() {
-        format!("{} --force-renderer-accessibility", client_path)
-    } else {
-        format!("{} {} --force-renderer-accessibility", client_path, launch_args)
-    };
-
-    {
-        let startup_info = STARTUPINFOW {
-            cb: std::mem::size_of::<STARTUPINFOW>() as u32,
-            dwFlags: STARTF_USESHOWWINDOW,
-            wShowWindow: SW_SHOW.0 as u16,
-            ..Default::default()
-        };
-        let mut process_info = PROCESS_INFORMATION::default();
-        let mut cmd_wide: Vec<u16> = cmd.encode_utf16().chain(Some(0)).collect();
-
-        let hr = unsafe {
-            CreateProcessW(
-                None,
-                Some(PWSTR(cmd_wide.as_mut_ptr())),
-                None,
-                None,
-                false,
-                PROCESS_CREATION_FLAGS(0),
-                None,
-                None,
-                &startup_info,
-                &mut process_info,
-            )
-        };
-        if hr.is_err() {
-            if let Ok(mut launching) = APP_STATE.is_launching.lock() {
-                *launching = false;
-            }
-            return Err(format!("Failed to launch Riot Client: {:?}", hr));
-        }
-    }
-
-    let _ = app.emit(
-        "launch_status",
-        serde_json::json!({
-            "accountId": account_id,
-            "status": "waiting_window",
-            "message": "Waiting for Riot Client...",
-            "progress": 35
         }),
     );
 
@@ -173,12 +129,26 @@ fn fill_credentials_uia(
     ));
 
     terminate_existing_riot_processes();
-    thread::sleep(Duration::from_millis(400));
+    thread::sleep(Duration::from_millis(350));
     prepare_riot_login_preserve_tdid();
 
-    let client_path = get_riot_client_path(None).ok_or("Riot Client not found")?;
+    let client_path = get_riot_client_path(Some(app)).ok_or("Riot Client not found")?;
     let launch_args = get_launch_args(target);
-    let cmd = format!("{} {}", client_path, launch_args).trim().to_string();
+    let cmd = if launch_args.is_empty() {
+        format!("{} --force-renderer-accessibility", client_path)
+    } else {
+        format!("{} {} --force-renderer-accessibility", client_path, launch_args)
+    };
+
+    let _ = app.emit(
+        "launch_status",
+        serde_json::json!({
+            "accountId": account_id,
+            "status": "waiting_window",
+            "message": "Waiting for Riot Client...",
+            "progress": 35
+        }),
+    );
 
     let startup_info = STARTUPINFOW {
         cb: std::mem::size_of::<STARTUPINFOW>() as u32,
@@ -238,21 +208,9 @@ fn fill_credentials_uia(
     }
 
     let hwnd = riot_hwnd.ok_or("Timeout waiting for Riot Client window")?;
-    thread::sleep(Duration::from_millis(1200));
+    thread::sleep(Duration::from_millis(1000));
 
     force_foreground_window(hwnd);
-
-    let mut guard_passed = false;
-    for _ in 1..=30 {
-        if unsafe { is_foreground_riot_window() } {
-            guard_passed = true;
-            break;
-        }
-        thread::sleep(Duration::from_millis(100));
-    }
-    if !guard_passed {
-        return Err(describe_foreground_abort("Foreground guard failed after 3s"));
-    }
 
     let _ = app.emit(
         "launch_status",
@@ -263,9 +221,7 @@ fn fill_credentials_uia(
             "progress": 60
         }),
     );
-    thread::sleep(Duration::from_millis(2500));
-
-    ensure_riot_foreground("before typing")?;
+    thread::sleep(Duration::from_millis(2200));
 
     let _ = app.emit(
         "launch_status",
@@ -277,23 +233,228 @@ fn fill_credentials_uia(
         }),
     );
 
-    send_ctrl_a_backspace()?;
-    type_text_via_sendinput(username)?;
+    if unsafe { is_foreground_riot_window() } && try_sendinput_login(username, password) {
+        write_launch_log("Login credentials submitted via SendInput");
+        return Ok(());
+    }
+
+    write_launch_log("Riot Client unfocused or SendInput interrupted; switching to background UIA fill");
+    if let Err(uia_err) = try_fill_via_uia(hwnd, username, password) {
+        write_launch_log(&format!("Background UIA fill unavailable ({}); retrying foreground fallback", uia_err));
+        force_foreground_window(hwnd);
+        thread::sleep(Duration::from_millis(250));
+        if unsafe { is_foreground_riot_window() } && try_sendinput_login(username, password) {
+            write_launch_log("Login credentials submitted via foreground fallback");
+            return Ok(());
+        }
+        return Err(describe_foreground_abort(&format!("Background fill failed ({})", uia_err)));
+    }
+
+    write_launch_log("Login credentials submitted via background UIA");
+    Ok(())
+}
+
+fn try_sendinput_login(username: &str, password: &str) -> bool {
+    if !unsafe { is_foreground_riot_window() } {
+        return false;
+    }
+    if send_ctrl_a_backspace().is_err() || type_text_via_sendinput(username).is_err() {
+        return false;
+    }
     thread::sleep(Duration::from_millis(150));
 
-    ensure_riot_foreground("before Tab")?;
-    send_vk(VK_TAB)?;
+    if !unsafe { is_foreground_riot_window() } || send_vk(VK_TAB).is_err() {
+        return false;
+    }
     thread::sleep(Duration::from_millis(150));
 
-    ensure_riot_foreground("before password")?;
-    send_ctrl_a_backspace()?;
-    type_text_via_sendinput(password)?;
+    if !unsafe { is_foreground_riot_window() }
+        || send_ctrl_a_backspace().is_err()
+        || type_text_via_sendinput(password).is_err()
+    {
+        return false;
+    }
     thread::sleep(Duration::from_millis(200));
 
-    ensure_riot_foreground("before Enter")?;
-    send_vk(VK_RETURN)?;
-    write_launch_log("Login credentials submitted");
-    Ok(())
+    if !unsafe { is_foreground_riot_window() } || send_vk(VK_RETURN).is_err() {
+        return false;
+    }
+    true
+}
+
+fn try_fill_via_uia(hwnd: HWND, username: &str, password: &str) -> Result<(), String> {
+    let automation: IUIAutomation = unsafe {
+        CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+            .map_err(|e| format!("CUIAutomation init failed: {:?}", e))?
+    };
+    let true_cond = unsafe {
+        automation
+            .CreateTrueCondition()
+            .map_err(|e| format!("CreateTrueCondition failed: {:?}", e))?
+    };
+
+    let mut filled_fields = false;
+    for _attempt in 0..24 {
+        let Ok(root) = (unsafe { automation.ElementFromHandle(hwnd) }) else {
+            thread::sleep(Duration::from_millis(250));
+            continue;
+        };
+        let Ok(arr) = (unsafe { root.FindAll(TreeScope_Descendants, &true_cond) }) else {
+            thread::sleep(Duration::from_millis(250));
+            continue;
+        };
+        let count = unsafe { arr.Length().unwrap_or(0) };
+
+        let mut username_el: Option<IUIAutomationElement> = None;
+        let mut password_el: Option<IUIAutomationElement> = None;
+
+        for i in 0..count {
+            let Ok(el) = (unsafe { arr.GetElement(i) }) else {
+                continue;
+            };
+            let Ok(ctrl_type) = (unsafe { el.CurrentControlType() }) else {
+                continue;
+            };
+            if ctrl_type != UIA_EditControlTypeId {
+                continue;
+            }
+            if unsafe { el.CurrentIsEnabled() }.map(|b| !b.as_bool()).unwrap_or(true) {
+                continue;
+            }
+
+            let is_password = unsafe { el.CurrentIsPassword() }.map(|b| b.as_bool()).unwrap_or(false);
+            if is_password {
+                if password_el.is_none() {
+                    password_el = Some(el);
+                }
+            } else if username_el.is_none() {
+                username_el = Some(el);
+            } else if password_el.is_none() {
+                password_el = Some(el);
+            }
+        }
+
+        if let (Some(u_el), Some(p_el)) = (username_el, password_el) {
+            set_uia_value(&u_el, username)?;
+            thread::sleep(Duration::from_millis(120));
+            set_uia_value(&p_el, password)?;
+            filled_fields = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+
+    if !filled_fields {
+        return Err("Login input fields not exposed in UIA tree".to_string());
+    }
+
+    // Wait briefly for React to enable the Sign In button after ValuePattern input events
+    thread::sleep(Duration::from_millis(180));
+    for _attempt in 0..10 {
+        let Ok(root) = (unsafe { automation.ElementFromHandle(hwnd) }) else {
+            thread::sleep(Duration::from_millis(150));
+            continue;
+        };
+        let Ok(arr) = (unsafe { root.FindAll(TreeScope_Descendants, &true_cond) }) else {
+            thread::sleep(Duration::from_millis(150));
+            continue;
+        };
+        let count = unsafe { arr.Length().unwrap_or(0) };
+
+        let mut seen_password = false;
+        let mut fallback_btn: Option<IUIAutomationElement> = None;
+
+        for i in 0..count {
+            let Ok(el) = (unsafe { arr.GetElement(i) }) else {
+                continue;
+            };
+            let Ok(ctrl_type) = (unsafe { el.CurrentControlType() }) else {
+                continue;
+            };
+            if ctrl_type == UIA_EditControlTypeId
+                && unsafe { el.CurrentIsPassword() }.map(|b| b.as_bool()).unwrap_or(false)
+            {
+                seen_password = true;
+                continue;
+            }
+            if ctrl_type != UIA_ButtonControlTypeId {
+                continue;
+            }
+            if unsafe { el.CurrentIsEnabled() }.map(|b| !b.as_bool()).unwrap_or(true) {
+                continue;
+            }
+
+            let name = unsafe { el.CurrentName() }
+                .map(|b| b.to_string().trim().to_lowercase())
+                .unwrap_or_default();
+
+            let is_excluded = name.contains("can't")
+                || name.contains("cant")
+                || name.contains("create")
+                || name.contains("with ")
+                || name.contains("show")
+                || name.contains("hide")
+                || name.contains("reveal")
+                || name.contains("toggle")
+                || name.contains("minimize")
+                || name.contains("maximize")
+                || name.contains("close")
+                || name.contains("settings")
+                || name.contains("help")
+                || name.contains("google")
+                || name.contains("facebook")
+                || name.contains("apple")
+                || name.contains("xbox")
+                || name.contains("playstation");
+
+            if is_excluded {
+                continue;
+            }
+
+            if name == "sign in" || name == "log in" || name == "submit" || name == "continue" {
+                if invoke_uia_button(&el).is_ok() {
+                    return Ok(());
+                }
+            } else if seen_password && fallback_btn.is_none() {
+                fallback_btn = Some(el);
+            }
+        }
+
+        if let Some(btn) = fallback_btn {
+            if invoke_uia_button(&btn).is_ok() {
+                return Ok(());
+            }
+        }
+        thread::sleep(Duration::from_millis(150));
+    }
+
+    Err("Sign In button not found or remained disabled".to_string())
+}
+
+fn set_uia_value(el: &IUIAutomationElement, val: &str) -> Result<(), String> {
+    unsafe {
+        let unk = el
+            .GetCurrentPattern(UIA_ValuePatternId)
+            .map_err(|e| format!("ValuePattern missing: {:?}", e))?;
+        let pattern: IUIAutomationValuePattern = unk
+            .cast()
+            .map_err(|e| format!("ValuePattern cast failed: {:?}", e))?;
+        pattern
+            .SetValue(&BSTR::from(val))
+            .map_err(|e| format!("SetValue failed: {:?}", e))
+    }
+}
+
+fn invoke_uia_button(el: &IUIAutomationElement) -> Result<(), String> {
+    unsafe {
+        let unk = el
+            .GetCurrentPattern(UIA_InvokePatternId)
+            .map_err(|e| format!("InvokePattern missing: {:?}", e))?;
+        let pattern: IUIAutomationInvokePattern = unk
+            .cast()
+            .map_err(|e| format!("InvokePattern cast failed: {:?}", e))?;
+        pattern.Invoke().map_err(|e| format!("Invoke failed: {:?}", e))
+    }
 }
 
 fn force_foreground_window(hwnd: HWND) {
@@ -324,14 +485,6 @@ fn describe_foreground_abort(prefix: &str) -> String {
         let msg = format!("{} (hwnd={:?}, pid={}, exe={})", prefix, fg, pid, exe);
         write_launch_log(&format!("ABORT: {}", msg));
         msg
-    }
-}
-
-fn ensure_riot_foreground(stage: &str) -> Result<(), String> {
-    if unsafe { is_foreground_riot_window() } {
-        Ok(())
-    } else {
-        Err(describe_foreground_abort(&format!("Lost foreground {}", stage)))
     }
 }
 
