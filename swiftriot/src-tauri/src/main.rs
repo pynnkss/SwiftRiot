@@ -1926,6 +1926,11 @@ async fn set_is_launching(launching: bool) -> std::result::Result<(), String> {
 #[tauri::command]
 async fn resize_window_anchored(window: tauri::WebviewWindow, logical_height: f64) -> std::result::Result<(), String> {
     use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOZORDER,
+        GetWindowLongW, GWL_STYLE, GWL_EXSTYLE,
+        AdjustWindowRectEx, WINDOW_STYLE, WINDOW_EX_STYLE,
+    };
 
     let hwnd = window.hwnd().map_err(|e| format!("Failed to get hwnd: {}", e))?;
 
@@ -1936,10 +1941,26 @@ async fn resize_window_anchored(window: tauri::WebviewWindow, logical_height: f6
     const LOGICAL_WIDTH: f64 = 340.0;
     let phys_w = (LOGICAL_WIDTH * scale_factor).round() as i32;
 
-    // Clamp logical height
+    // Clamp logical height + 16px safety buffer for window frame insets
     let min_height = 180.0;
-    let target_logical_h = logical_height.clamp(min_height, 1000.0); // Upper bound will be clamped by taskbar
-    let phys_h = (target_logical_h * scale_factor).round() as i32;
+    let target_logical_h = (logical_height + 16.0).clamp(min_height, 1000.0);
+    let mut phys_h = (target_logical_h * scale_factor).round() as i32;
+
+    // Get window styles to calculate correct outer rect from client rect
+    let style = unsafe { GetWindowLongW(hwnd, GWL_STYLE) as u32 };
+    let ex_style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 };
+
+    // AdjustWindowRectEx: convert desired client rect -> outer window rect
+    let mut rect = RECT { left: 0, top: 0, right: phys_w, bottom: phys_h };
+    unsafe {
+        AdjustWindowRectEx(
+            &mut rect,
+            WINDOW_STYLE(style),
+            false,
+            WINDOW_EX_STYLE(ex_style),
+        );
+    }
+    phys_h = rect.bottom - rect.top;
 
     // Calculate position near tray icons using same logic as get_taskbar_position
     let (phys_x, phys_y) = calculate_tray_anchored_position(phys_w, phys_h, scale_factor)?;
@@ -1960,8 +1981,8 @@ async fn resize_window_anchored(window: tauri::WebviewWindow, logical_height: f6
         return Err("SetWindowPos failed".to_string());
     }
 
-    eprintln!("[resize] tray-anchored: logical_h={:.1}, phys_w={}, phys_h={}, phys_x={}, phys_y={}, scale={:.2}",
-        target_logical_h, phys_w, phys_h, phys_x, phys_y, scale_factor);
+    eprintln!("[resize] tray-anchored: logical_h={:.1} (+16 buffer), phys_w={}, phys_h={}, phys_x={}, phys_y={}, scale={:.2}",
+        logical_height, phys_w, phys_h, phys_x, phys_y, scale_factor);
 
     Ok(())
 }
@@ -2458,7 +2479,7 @@ fn get_cursor_position() -> std::result::Result<(i32, i32), String> {
 async fn show_window(app: AppHandle) -> std::result::Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
         // Position window anchored to tray area using atomic SetWindowPos
-        let _ = resize_window_anchored(window.clone(), 340.0).await;
+        let _ = resize_window_anchored(window.clone(), 380.0).await;
         window.show().map_err(|e| e.to_string())?;
 
         // Apply DWM fix after window is shown (WebView2 should be initialized)
@@ -2604,7 +2625,7 @@ pub fn run() {
             let app_handle_clone3 = app_handle.clone();
             tauri::async_runtime::spawn(async move {
                 if let Some(w) = app_handle_clone3.get_webview_window("main") {
-                    let _ = resize_window_anchored(w, 340.0).await;
+                    let _ = resize_window_anchored(w, 380.0).await;
                 }
             });
 
@@ -2646,7 +2667,7 @@ pub fn run() {
                                 let w2 = window.clone();
                                 let w3 = window.clone();
                                 tauri::async_runtime::spawn(async move {
-                                    let _ = resize_window_anchored(w1, 340.0).await;
+                                    let _ = resize_window_anchored(w1, 380.0).await;
                                     w2.show().ok();
                                     w3.set_focus().ok();
                                 });

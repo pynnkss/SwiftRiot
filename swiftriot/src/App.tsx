@@ -2,7 +2,34 @@ import React, { useState, useEffect, useRef, useCallback, useLayoutEffect } from
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Plus, Monitor, Trash2, Edit2, Cog, X, ChevronDown, User, Lock, Tag, Loader2, CheckCircle, AlertCircle, Keyboard, ArrowLeft, Key, Save, Eye, EyeOff } from 'lucide-react'
+import {
+  Plus,
+  Monitor,
+  Trash2,
+  Edit2,
+  Settings as SettingsIcon,
+  X,
+  ChevronDown,
+  User,
+  UserPlus,
+  Lock,
+  Tag,
+  Loader2,
+  Check,
+  CheckCircle,
+  AlertCircle,
+  Info,
+  Keyboard,
+  ArrowLeft,
+  Key,
+  Save,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  FolderOpen,
+  RefreshCw,
+  ExternalLink,
+} from 'lucide-react'
 
 interface Account {
   id: number
@@ -32,18 +59,68 @@ interface LaunchStatus {
   message: string
 }
 
-interface Settings {
+interface SettingsState {
   riot_api_key: string
   riot_client_path: string
   auto_hide_after_launch: boolean
 }
 
-const LAUNCH_TARGETS: { value: LaunchTarget; label: string; icon: React.ReactNode }[] = [
-  { value: 'riotclient', label: 'Riot Client', icon: <Monitor size={14} /> },
-  { value: 'valorant', label: 'Valorant', icon: <span style={{fontWeight: 700, fontSize: 11}}>VAL</span> },
-  { value: 'leagueoflegends', label: 'League of Legends', icon: <span style={{fontWeight: 700, fontSize: 11}}>LOL</span> },
-  { value: 'teamfighttactics', label: 'Teamfight Tactics', icon: <span style={{fontWeight: 700, fontSize: 11}}>TFT</span> },
+const LAUNCH_TARGETS: {
+  value: LaunchTarget
+  label: string
+  badge: React.ReactNode
+}[] = [
+  {
+    value: 'riotclient',
+    label: 'Riot Client',
+    badge: (
+      <span className="launch-target-badge riotclient" aria-hidden="true">
+        <Monitor size={12} />
+      </span>
+    ),
+  },
+  {
+    value: 'valorant',
+    label: 'Valorant',
+    badge: (
+      <span className="launch-target-badge valorant" aria-hidden="true">
+        VAL
+      </span>
+    ),
+  },
+  {
+    value: 'leagueoflegends',
+    label: 'League of Legends',
+    badge: (
+      <span className="launch-target-badge leagueoflegends" aria-hidden="true">
+        LOL
+      </span>
+    ),
+  },
+  {
+    value: 'teamfighttactics',
+    label: 'Teamfight Tactics',
+    badge: (
+      <span className="launch-target-badge teamfighttactics" aria-hidden="true">
+        TFT
+      </span>
+    ),
+  },
 ]
+
+function SwiftRiotMark() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M13.5 2.5L4.5 14H11.5L10.5 21.5L19.5 10H12.5L13.5 2.5Z"
+        fill="currentColor"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
 
 function App() {
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -56,31 +133,48 @@ function App() {
   })
   const [launchTarget, setLaunchTarget] = useState<LaunchTarget>('valorant')
   const [launchingId, setLaunchingId] = useState<number | null>(null)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [launchStatus, setLaunchStatus] = useState<LaunchStatus | null>(null)
   const [showTrayTip, setShowTrayTip] = useState(false)
-  const [settings, setSettings] = useState<Settings>({ riot_api_key: '', riot_client_path: '', auto_hide_after_launch: true })
+  const [settings, setSettings] = useState<SettingsState>({
+    riot_api_key: '',
+    riot_client_path: '',
+    auto_hide_after_launch: true,
+  })
   const [fetchingRanks, setFetchingRanks] = useState<Set<number>>(new Set())
   const [detectingPath, setDetectingPath] = useState(false)
   const [isLaunching, setIsLaunching] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [showApiKey, setShowApiKey] = useState(false)
-  const [statusPill, setStatusPill] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null)
+  const [statusPill, setStatusPill] = useState<{
+    message: string
+    type: 'success' | 'error' | 'info'
+  } | null>(null)
   const [isReady, setIsReady] = useState(false)
+
   const accountsListRef = useRef<HTMLDivElement>(null)
-  const addFormRef = useRef<HTMLDivElement>(null)
+  const addFormRef = useRef<HTMLFormElement>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const mainContentRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const windowShownRef = useRef(false)
   const updateWindowRef = useRef<() => Promise<void>>()
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const deleteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
-    setStatusPill({ message, type })
-    setTimeout(() => {
-      setStatusPill(null)
-    }, 2000)
-  }, [])
+  const showToast = useCallback(
+    (message: string, type: 'success' | 'error' | 'info' = 'success') => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current)
+      }
+      setStatusPill({ message, type })
+      toastTimerRef.current = setTimeout(() => {
+        setStatusPill(null)
+      }, 2400)
+    },
+    []
+  )
 
   const loadAccounts = async () => {
     try {
@@ -91,17 +185,22 @@ function App() {
       setLaunchTarget(target)
 
       const apiKey = await invoke<string | null>('get_riot_api_key')
-      if (apiKey) {
-        setSettings(prev => ({ ...prev, riot_api_key: apiKey }))
+      if (apiKey !== null) {
+        setSettings((prev) => ({ ...prev, riot_api_key: apiKey }))
       }
 
       const detectedPath = await invoke<string | null>('get_riot_client_path_cmd')
-      setSettings(prev => ({ ...prev, riot_client_path: detectedPath || 'Not detected' }))
+      setSettings((prev) => ({
+        ...prev,
+        riot_client_path: detectedPath || 'Not detected',
+      }))
 
-      // Load auto-hide preference
       const autoHide = localStorage.getItem('swiftriot_auto_hide')
       if (autoHide !== null) {
-        setSettings(prev => ({ ...prev, auto_hide_after_launch: autoHide === 'true' }))
+        setSettings((prev) => ({
+          ...prev,
+          auto_hide_after_launch: autoHide === 'true',
+        }))
       }
 
       const hasSeenTrayTip = localStorage.getItem('swiftriot_tray_tip')
@@ -117,13 +216,13 @@ function App() {
 
   const handleFetchRanks = async (accountId?: number) => {
     if (!settings.riot_api_key) {
-      showToast('Please set your Riot API key in Settings first', 'error')
+      showToast('Set your Riot API key in Settings first', 'error')
       setActiveView('settings')
       return
     }
 
     if (accountId) {
-      setFetchingRanks(prev => new Set(prev).add(accountId))
+      setFetchingRanks((prev) => new Set(prev).add(accountId))
       try {
         await invoke('fetch_account_ranks', { id: accountId })
         showToast('Ranks updated', 'success')
@@ -132,14 +231,14 @@ function App() {
         console.error('Failed to fetch ranks:', e)
         showToast('Failed to fetch ranks', 'error')
       } finally {
-        setFetchingRanks(prev => {
+        setFetchingRanks((prev) => {
           const next = new Set(prev)
           next.delete(accountId)
           return next
         })
       }
     } else {
-      setFetchingRanks(new Set(accounts.map(a => a.id)))
+      setFetchingRanks(new Set(accounts.map((a) => a.id)))
       try {
         await invoke('fetch_all_ranks')
         showToast('All ranks updated', 'success')
@@ -156,9 +255,12 @@ function App() {
   const handleSaveSettings = async () => {
     try {
       await invoke('set_riot_api_key', {
-        key: settings.riot_api_key || null
+        key: settings.riot_api_key || null,
       })
-      localStorage.setItem('swiftriot_auto_hide', String(settings.auto_hide_after_launch))
+      localStorage.setItem(
+        'swiftriot_auto_hide',
+        String(settings.auto_hide_after_launch)
+      )
       showToast('Settings saved', 'success')
       setActiveView('main')
     } catch (e) {
@@ -172,8 +274,8 @@ function App() {
     try {
       const result = await invoke<string>('debug_find_riot_client')
       const path = result.startsWith('Found: ') ? result.slice(7) : 'Not detected'
-      setSettings(prev => ({ ...prev, riot_client_path: path }))
-      showToast(result, 'info')
+      setSettings((prev) => ({ ...prev, riot_client_path: path }))
+      showToast(result, path === 'Not detected' ? 'error' : 'info')
     } catch (e) {
       console.error('Detection failed:', e)
       showToast('Detection failed', 'error')
@@ -186,12 +288,15 @@ function App() {
     try {
       await invoke('set_custom_riot_client_path', { path })
       if (path) {
-        setSettings(prev => ({ ...prev, riot_client_path: path }))
+        setSettings((prev) => ({ ...prev, riot_client_path: path }))
         showToast('Custom Riot Client path saved', 'success')
       } else {
         const detected = await invoke<string | null>('get_riot_client_path_cmd')
-        setSettings(prev => ({ ...prev, riot_client_path: detected || 'Not detected' }))
-        showToast('Custom path cleared, using auto-detection', 'info')
+        setSettings((prev) => ({
+          ...prev,
+          riot_client_path: detected || 'Not detected',
+        }))
+        showToast('Using auto-detected path', 'info')
       }
     } catch (e) {
       console.error('Failed to set custom path:', e)
@@ -199,14 +304,23 @@ function App() {
     }
   }
 
+  const resetForm = () => {
+    setFormData({ label: '', username: '', password: '' })
+  }
+
   const handleAddAccount = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!formData.label.trim() || !formData.username.trim() || !formData.password) return
+    if (!formData.label.trim() || !formData.username.trim() || !formData.password)
+      return
 
     try {
       if (editingAccount) {
         await invoke('update_account', {
-          account: { ...formData, id: editingAccount.id, active: editingAccount.active }
+          account: {
+            ...formData,
+            id: editingAccount.id,
+            active: editingAccount.active,
+          },
         })
         showToast('Account updated', 'success')
       } else {
@@ -225,15 +339,14 @@ function App() {
   }
 
   const handleLaunchAccount = async (account: Account) => {
-    setLaunchStatus(null)
+    if (confirmDeleteId === account.id) return
+    setLaunchStatus({ status: 'launching', message: `Launching ${account.label}...` })
     setLaunchingId(account.id)
-    setLaunchStatus({ status: 'launching', message: 'Opening client...' })
     setIsLaunching(true)
 
     try {
       await invoke('launch_account', { id: account.id, target: launchTarget })
       await loadAccounts()
-      // Auto-hide after successful launch if enabled
       if (settings.auto_hide_after_launch) {
         const window = getCurrentWindow()
         window.hide()
@@ -241,33 +354,65 @@ function App() {
     } catch (e) {
       console.error('Launch failed:', e)
       showToast('Launch failed', 'error')
-      setLaunchStatus({ status: 'error', message: e instanceof Error ? e.message : String(e) })
+      setLaunchStatus({
+        status: 'error',
+        message: e instanceof Error ? e.message : String(e),
+      })
     } finally {
       setLaunchingId(null)
     }
   }
 
   const handleTypeNow = async (accountId: number) => {
-    const account = accounts.find(a => a.id === accountId)
+    const account = accounts.find((a) => a.id === accountId)
     if (!account) return
 
-    setLaunchStatus({ status: 'waiting_login', message: 'Manual credential fill triggered...' })
+    setLaunchStatus({
+      status: 'waiting_login',
+      message: 'Filling credentials manually...',
+    })
     try {
       await invoke('fill_credentials_now', {
         username: account.username,
-        password: account.password
+        password: account.password,
       })
-      setLaunchStatus({ status: 'completed', message: 'Credentials filled manually' })
+      setLaunchStatus({
+        status: 'completed',
+        message: 'Credentials filled manually',
+      })
       showToast('Credentials filled', 'success')
     } catch (e) {
       console.error('Manual fill failed:', e)
       showToast('Manual fill failed', 'error')
-      setLaunchStatus({ status: 'error', message: e instanceof Error ? e.message : String(e) })
+      setLaunchStatus({
+        status: 'error',
+        message: e instanceof Error ? e.message : String(e),
+      })
     }
   }
 
+  const requestDeleteAccount = (id: number) => {
+    if (deleteTimerRef.current) {
+      clearTimeout(deleteTimerRef.current)
+    }
+    setConfirmDeleteId(id)
+    deleteTimerRef.current = setTimeout(() => {
+      setConfirmDeleteId(null)
+    }, 3500)
+  }
+
+  const cancelDeleteAccount = () => {
+    if (deleteTimerRef.current) {
+      clearTimeout(deleteTimerRef.current)
+    }
+    setConfirmDeleteId(null)
+  }
+
   const handleDeleteAccount = async (id: number) => {
-    if (!window.confirm('Delete this account?')) return
+    if (deleteTimerRef.current) {
+      clearTimeout(deleteTimerRef.current)
+    }
+    setConfirmDeleteId(null)
     try {
       await invoke('delete_account', { id })
       showToast('Account deleted', 'success')
@@ -279,6 +424,7 @@ function App() {
   }
 
   const openEditView = (account: Account) => {
+    setConfirmDeleteId(null)
     setEditingAccount(account)
     setFormData({
       label: account.label,
@@ -288,37 +434,41 @@ function App() {
     setShowPassword(false)
     setActiveView('edit')
     setTimeout(() => {
-      const input = addFormRef.current?.querySelector('input[id="label"]') as HTMLInputElement
+      const input = addFormRef.current?.querySelector(
+        'input[id="label"]'
+      ) as HTMLInputElement
       input?.focus()
     }, 50)
   }
 
   const openAddView = () => {
+    setConfirmDeleteId(null)
     setEditingAccount(null)
     resetForm()
     setShowPassword(false)
     setActiveView('add')
     setTimeout(() => {
-      const input = addFormRef.current?.querySelector('input[id="label"]') as HTMLInputElement
+      const input = addFormRef.current?.querySelector(
+        'input[id="label"]'
+      ) as HTMLInputElement
       input?.focus()
     }, 50)
   }
 
   const openSettingsView = () => {
+    setConfirmDeleteId(null)
+    setDropdownOpen(false)
     setActiveView('settings')
   }
 
-  const goBack = () => {
+  const goBack = useCallback(() => {
     setActiveView('main')
     setEditingAccount(null)
-    resetForm()
+    setFormData({ label: '', username: '', password: '' })
     setShowPassword(false)
     setDropdownOpen(false)
-  }
-
-  const resetForm = () => {
-    setFormData({ label: '', username: '', password: '' })
-  }
+    setConfirmDeleteId(null)
+  }, [])
 
   const handleQuit = async () => {
     try {
@@ -328,7 +478,10 @@ function App() {
     }
   }
 
-  const handleLaunchTargetChange = async (target: LaunchTarget, e?: React.MouseEvent) => {
+  const handleLaunchTargetChange = async (
+    target: LaunchTarget,
+    e?: React.MouseEvent
+  ) => {
     if (e) {
       e.stopPropagation()
       e.preventDefault()
@@ -337,7 +490,10 @@ function App() {
       await invoke('set_launch_target', { target })
       setLaunchTarget(target)
       setTimeout(() => setDropdownOpen(false), 0)
-      showToast(`Launch target set to ${LAUNCH_TARGETS.find(t => t.value === target)?.label}`, 'info')
+      showToast(
+        `Launch target: ${LAUNCH_TARGETS.find((t) => t.value === target)?.label}`,
+        'info'
+      )
     } catch (e) {
       console.error('Failed to set launch target:', e)
       showToast('Failed to set launch target', 'error')
@@ -364,12 +520,22 @@ function App() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        goBack()
+        if (dropdownOpen) {
+          setDropdownOpen(false)
+          return
+        }
+        if (confirmDeleteId !== null) {
+          cancelDeleteAccount()
+          return
+        }
+        if (activeView !== 'main') {
+          goBack()
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  }, [activeView, dropdownOpen, confirmDeleteId, goBack])
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -386,21 +552,23 @@ function App() {
     const unlisten = listen<LaunchStatus>('launch_status', (event) => {
       const payload = event.payload
       if (payload.status === 'completed' || payload.status === 'error') {
-        setTimeout(() => setLaunchStatus(null), 2000)
+        setTimeout(() => setLaunchStatus(null), 2200)
       }
       setLaunchStatus(payload)
     })
-    return () => { unlisten.then(fn => fn()) }
+    return () => {
+      unlisten.then((fn) => fn())
+    }
   }, [])
 
   useEffect(() => {
     const unlisten = listen('tauri://focus', () => loadAccounts())
-    return () => { unlisten.then(fn => fn()) }
+    return () => {
+      unlisten.then((fn) => fn())
+    }
   }, [])
 
   useEffect(() => {
-    let intervalId: ReturnType<typeof setInterval>
-
     const checkLaunching = async () => {
       try {
         const launching = await invoke<boolean>('get_is_launching')
@@ -411,7 +579,7 @@ function App() {
     }
 
     checkLaunching()
-    intervalId = setInterval(checkLaunching, 200)
+    const intervalId = setInterval(checkLaunching, 200)
     return () => clearInterval(intervalId)
   }, [])
 
@@ -427,10 +595,8 @@ function App() {
     const updateWindow = async () => {
       if (!mounted || !container) return
 
-      // Measure true natural content height using getBoundingClientRect for sub-pixel accuracy
-      const contentHeight = Math.ceil(container.getBoundingClientRect().height)
+      const contentHeight = Math.ceil(container.offsetHeight)
 
-      // Allow account list to scroll ONLY if capped at 85% screen height
       if (accountsList) {
         const maxHeight = Math.floor(window.screen.availHeight * 0.85)
         const isCapped = contentHeight > maxHeight
@@ -438,7 +604,6 @@ function App() {
         accountsList.style.maxHeight = isCapped ? `${maxHeight - 100}px` : 'none'
       }
 
-      // Delegate atomic anchored resize to Rust (SetWindowPos - no jitter, no ACL issues)
       try {
         await invoke('resize_window_anchored', { logicalHeight: contentHeight })
       } catch (err) {
@@ -446,13 +611,9 @@ function App() {
       }
     }
 
-    // Store for manual calls
     updateWindowRef.current = updateWindow
-
-    // Initial measure (fire and forget)
     updateWindow()
 
-    // Observe content changes
     const resizeObserver = new ResizeObserver(() => {
       if (mounted) updateWindow()
     })
@@ -473,37 +634,25 @@ function App() {
     if (windowShownRef.current || isReady) return
 
     const showWindow = async () => {
-      // 1. Load all data FIRST
       await loadAccounts()
-
-      // 2. Mark ready so layout effect can measure
       setIsReady(true)
 
-      // 3. Wait for two animation frames so full Main view (accounts + LAUNCH VIA footer) is painted
-      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
-
-      // 4. Wait for fonts to be ready for accurate measurement
+      await new Promise((r) =>
+        requestAnimationFrame(() => requestAnimationFrame(r))
+      )
       await document.fonts.ready
+      await new Promise((r) => setTimeout(r, 100))
 
-      // 5. Backup: extra 100ms for any late layout shifts
-      await new Promise(r => setTimeout(r, 100))
-
-      // 6. Always reset to main view on startup
       setActiveView('main')
       setEditingAccount(null)
       setDropdownOpen(false)
 
-      // 7. Measure now that window will be visible - use Math.max for robustness
       const container = contentRef.current
       if (!container) return
 
-      const contentHeight = Math.ceil(Math.max(
-        container.scrollHeight,
-        container.getBoundingClientRect().height
-      ))
+      const contentHeight = Math.ceil(container.offsetHeight)
 
       try {
-        // 8. Resize THEN show (anchored bottom-right via SetWindowPos)
         await invoke('resize_window_anchored', { logicalHeight: contentHeight })
         await getCurrentWindow().show()
         windowShownRef.current = true
@@ -515,16 +664,51 @@ function App() {
     showWindow()
   }, [])
 
-  const currentTarget = LAUNCH_TARGETS.find(t => t.value === launchTarget)
+  const currentTarget =
+    LAUNCH_TARGETS.find((t) => t.value === launchTarget) || LAUNCH_TARGETS[0]
 
-  // ===== MAIN VIEW =====
-  if (activeView === 'main') {
+  const renderStatusPill = () => {
+    if (!statusPill) return null
     return (
-      <div className="app" role="application" aria-label="SwiftRiot" ref={mainContentRef}>
-        <div ref={contentRef} style={{display: 'flex', flexDirection: 'column', width: '340px', height: 'fit-content'}}>
+      <div
+        className={`status-pill ${statusPill.type}`}
+        role="status"
+        aria-live="polite"
+      >
+        <div className="status-pill-content">
+          {statusPill.type === 'success' && (
+            <CheckCircle
+              size={14}
+              className="status-pill-icon"
+              aria-hidden="true"
+            />
+          )}
+          {statusPill.type === 'error' && (
+            <AlertCircle
+              size={14}
+              className="status-pill-icon"
+              aria-hidden="true"
+            />
+          )}
+          {statusPill.type === 'info' && (
+            <Info size={14} className="status-pill-icon" aria-hidden="true" />
+          )}
+          <span>{statusPill.message}</span>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="app" role="application" aria-label="SwiftRiot" ref={mainContentRef}>
+      <div className="app-content" ref={contentRef}>
+        {/* ===== HEADER ===== */}
+        {activeView === 'main' ? (
           <div className="header">
             <div className="header-brand">
-              <Monitor className="header-brand-mark" aria-hidden="true" />
+              <span className="header-brand-badge">
+                <SwiftRiotMark />
+              </span>
               <span className="header-brand-text">SwiftRiot</span>
             </div>
             <div className="header-actions">
@@ -534,7 +718,7 @@ function App() {
                 aria-label="Settings"
                 title="Settings"
               >
-                <Cog size={14} aria-hidden="true" />
+                <SettingsIcon aria-hidden="true" />
               </button>
               <button
                 className="icon-btn close"
@@ -542,307 +726,386 @@ function App() {
                 aria-label="Quit SwiftRiot"
                 title="Quit"
               >
-                <X size={14} aria-hidden="true" />
+                <X aria-hidden="true" />
               </button>
             </div>
           </div>
-
-          {/* Status Pill - non-blocking notification below header */}
-          {statusPill && (
-            <div className="status-pill show" role="status" aria-live="polite">
-              <div className="status-pill-content">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  {statusPill.type === 'success' && <polyline points="20 6 9 17 4 12" />}
-                  {statusPill.type === 'error' && <circle cx="12" cy="12" r="10" />}
-                  {statusPill.type === 'error' && <line x1="15" y1="9" x2="9" y2="15" />}
-                  {statusPill.type === 'error' && <line x1="9" y1="9" x2="15" y2="15" />}
-                  {statusPill.type === 'info' && <circle cx="12" cy="12" r="10" />}
-                  {statusPill.type === 'info' && <line x1="12" y1="16" x2="12" y2="12" />}
-                  {statusPill.type === 'info' && <line x1="12" y1="8" x2="12.01" y2="8" />}
-                </svg>
-                <span>{statusPill.message}</span>
-              </div>
-            </div>
-          )}
-
-          <div className="section-header">
-            <span className="section-title">Accounts</span>
+        ) : (
+          <div className="header">
             <button
-              className="section-action"
-              onClick={openAddView}
-              aria-label="Add account"
+              className="icon-btn"
+              onClick={goBack}
+              aria-label="Back to accounts"
+              title="Back"
             >
-              <Plus size={12} aria-hidden="true" style={{marginRight: 4}} />
-              Add
+              <ArrowLeft aria-hidden="true" />
+            </button>
+            <h2 className="header-sub-title">
+              {activeView === 'settings'
+                ? 'Settings'
+                : editingAccount
+                  ? 'Edit Account'
+                  : 'Add Account'}
+            </h2>
+            <button
+              className="icon-btn close"
+              onClick={handleQuit}
+              aria-label="Quit SwiftRiot"
+              title="Quit"
+            >
+              <X aria-hidden="true" />
             </button>
           </div>
+        )}
 
-          <div className="accounts-list" ref={accountsListRef} role="listbox" aria-label="Accounts">
-            {accounts.length === 0 ? (
-              <div className="empty-state">
-                <div className="empty-state-icon">
-                  <User size={24} aria-hidden="true" />
-                </div>
-                <div className="empty-state-title">No accounts yet</div>
-                <div className="empty-state-desc">Click "Add" to add your first Riot account</div>
+        {renderStatusPill()}
+
+        {/* ===== MAIN VIEW ===== */}
+        {activeView === 'main' && (
+          <>
+            <div className="section-header">
+              <div className="section-title-group">
+                <span className="section-title">Accounts</span>
+                {accounts.length > 0 && (
+                  <span className="section-count">{accounts.length}</span>
+                )}
               </div>
-            ) : (
-              accounts.map((account) => (
-                <div
-                  key={account.id}
-                  className={`account-row ${account.active ? 'active' : ''} ${launchingId === account.id ? 'launching' : ''}`}
-                  onClick={() => handleLaunchAccount(account)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleLaunchAccount(account); }}}
-                  role="option"
-                  aria-selected={account.active}
-                  aria-label={`${account.label}, ${account.active ? 'active' : 'inactive'}`}
-                  tabIndex={0}
-                >
-                  <div
-                    className={`account-indicator ${account.active ? 'active' : 'inactive'}`}
-                    aria-label={account.active ? 'Active account' : 'Inactive account'}
+              <button
+                className="section-action"
+                onClick={openAddView}
+                aria-label="Add account"
+              >
+                <Plus size={12} strokeWidth={2.5} aria-hidden="true" />
+                <span>Add</span>
+              </button>
+            </div>
+
+            <div
+              className="accounts-list"
+              ref={accountsListRef}
+              role="listbox"
+              aria-label="Accounts"
+            >
+              {accounts.length === 0 ? (
+                <div className="empty-state">
+                  <div className="empty-state-icon">
+                    <UserPlus size={20} aria-hidden="true" />
+                  </div>
+                  <div className="empty-state-title">No accounts yet</div>
+                  <div className="empty-state-desc">
+                    Save a Riot account to switch and launch in one click.
+                  </div>
+                  <button
+                    className="btn btn-primary empty-state-cta"
+                    onClick={openAddView}
                   >
-                    <CheckCircle size={10} aria-hidden="true" />
-                  </div>
-                  <div className="account-info">
-                    <div className="account-label">{account.label}</div>
-                    <div className="account-username">
-                      <User size={11} aria-hidden="true" style={{marginRight: 6, verticalAlign: 'middle'}} />
-                      {account.username}
-                    </div>
-                  </div>
-                  <div style={{display: 'flex', alignItems: 'center', gap: 6}}>
-                    {account.valorant_rank && (
-                      <span className="account-rank valorant" title="Valorant Rank">
-                        <span style={{fontWeight: 700, fontSize: 9, marginRight: 2}}>VAL</span>
-                        {account.valorant_rank}
-                      </span>
-                    )}
-                    {account.lol_rank && (
-                      <span className="account-rank lol" title="League of Legends Rank">
-                        <span style={{fontWeight: 700, fontSize: 9, marginRight: 2}}>LOL</span>
-                        {account.lol_rank}
-                      </span>
-                    )}
-                    {!account.valorant_rank && !account.lol_rank && settings.riot_api_key && (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleFetchRanks(account.id); }}
-                        className="account-rank fetch"
-                        disabled={fetchingRanks.has(account.id)}
-                        title="Fetch ranks"
-                      >
-                        {fetchingRanks.has(account.id) ? (
-                          <Loader2 size={10} className="spinning" />
-                        ) : (
-                          'Fetch Rank'
-                        )}
-                      </button>
-                    )}
-                  </div>
-                  <div className="account-actions">
-                    <button
-                      onClick={(e) => { e.stopPropagation(); openEditView(account); }}
-                      className="icon-btn"
-                      aria-label={`Edit ${account.label}`}
-                    >
-                      <Edit2 size={14} aria-hidden="true" />
-                    </button>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); handleDeleteAccount(account.id); }}
-                      className="icon-btn delete"
-                      aria-label={`Delete ${account.label}`}
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                    </button>
-                  </div>
+                    <Plus size={14} strokeWidth={2.5} aria-hidden="true" />
+                    Add Account
+                  </button>
                 </div>
-              ))
-            )}
-          </div>
+              ) : (
+                accounts.map((account) => {
+                  const isRowLaunching = launchingId === account.id
+                  const isConfirmingDelete = confirmDeleteId === account.id
 
-          <div className="hairline-divider" />
+                  return (
+                    <div
+                      key={account.id}
+                      className={`account-row ${account.active ? 'active' : ''} ${
+                        isRowLaunching ? 'launching' : ''
+                      }`}
+                      onClick={() => handleLaunchAccount(account)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          handleLaunchAccount(account)
+                        }
+                      }}
+                      role="option"
+                      aria-selected={account.active}
+                      aria-label={`${account.label}, ${
+                        account.active ? 'active' : 'inactive'
+                      }`}
+                      tabIndex={0}
+                    >
+                      <div
+                        className={`account-indicator ${
+                          isRowLaunching
+                            ? 'launching'
+                            : account.active
+                              ? 'active'
+                              : 'inactive'
+                        }`}
+                        aria-label={
+                          isRowLaunching
+                            ? 'Launching account'
+                            : account.active
+                              ? 'Active account'
+                              : 'Inactive account'
+                        }
+                      >
+                        {isRowLaunching ? (
+                          <Loader2
+                            size={11}
+                            className="spinning"
+                            aria-hidden="true"
+                          />
+                        ) : account.active ? (
+                          <Check size={11} strokeWidth={3} aria-hidden="true" />
+                        ) : null}
+                      </div>
 
-          {/* Launch Status Feedback */}
-          {launchStatus && (
-            <div className="launch-status">
-              {launchStatus.status === 'launching' && <Loader2 size={14} className="spinning" style={{color: 'var(--accent)'}} />}
-              {launchStatus.status === 'waiting_login' && <Loader2 size={14} className="spinning" style={{color: 'var(--accent)'}} />}
-              {launchStatus.status === 'filling_password' && <Loader2 size={14} className="spinning" style={{color: 'var(--accent)'}} />}
-              {launchStatus.status === 'completed' && <CheckCircle size={14} style={{color: 'var(--success)'}} />}
-              {launchStatus.status === 'error' && <AlertCircle size={14} style={{color: 'var(--error)'}} />}
-              <span style={{flex: 1, fontSize: '12px'}}>{launchStatus.message}</span>
-              {(launchStatus.status === 'waiting_login' || launchStatus.status === 'filling_password' || launchStatus.status === 'error') && launchingId && (
-                <button
-                  className="btn btn-primary launch-status-btn"
-                  onClick={() => handleTypeNow(launchingId!)}
-                  title="Manually fill credentials now (if auto-detection failed)"
-                >
-                  <span style={{display: 'flex', alignItems: 'center', gap: '4px'}}>
-                    <Keyboard size={12} />
-                    Type Now
-                  </span>
-                </button>
+                      <div className="account-info">
+                        <div className="account-label-row">
+                          <span className="account-label">{account.label}</span>
+                          {account.active && (
+                            <span className="account-active-tag">Active</span>
+                          )}
+                        </div>
+                        <div className="account-username">
+                          <User size={11} aria-hidden="true" />
+                          <span>{account.username}</span>
+                        </div>
+                      </div>
+
+                      <div className="account-ranks">
+                        {account.valorant_rank && (
+                          <span
+                            className="account-rank valorant"
+                            title="Valorant Rank"
+                          >
+                            <span>VAL</span>
+                            {account.valorant_rank}
+                          </span>
+                        )}
+                        {account.lol_rank && (
+                          <span
+                            className="account-rank lol"
+                            title="League of Legends Rank"
+                          >
+                            <span>LOL</span>
+                            {account.lol_rank}
+                          </span>
+                        )}
+                        {!account.valorant_rank &&
+                          !account.lol_rank &&
+                          settings.riot_api_key && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleFetchRanks(account.id)
+                              }}
+                              className="account-rank fetch"
+                              disabled={fetchingRanks.has(account.id)}
+                              title="Fetch ranks"
+                            >
+                              {fetchingRanks.has(account.id) ? (
+                                <Loader2 size={10} className="spinning" />
+                              ) : (
+                                'Rank'
+                              )}
+                            </button>
+                          )}
+                      </div>
+
+                      <div
+                        className={`account-actions ${
+                          isConfirmingDelete ? 'confirming' : ''
+                        }`}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {isConfirmingDelete ? (
+                          <>
+                            <button
+                              onClick={() => handleDeleteAccount(account.id)}
+                              className="inline-confirm-btn danger"
+                              aria-label={`Confirm delete ${account.label}`}
+                            >
+                              Delete
+                            </button>
+                            <button
+                              onClick={cancelDeleteAccount}
+                              className="inline-confirm-btn cancel"
+                              aria-label="Cancel delete"
+                            >
+                              <X size={12} />
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                openEditView(account)
+                              }}
+                              className="icon-btn"
+                              aria-label={`Edit ${account.label}`}
+                              title="Edit"
+                            >
+                              <Edit2 aria-hidden="true" />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                requestDeleteAccount(account.id)
+                              }}
+                              className="icon-btn delete"
+                              aria-label={`Delete ${account.label}`}
+                              title="Delete"
+                            >
+                              <Trash2 aria-hidden="true" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })
               )}
             </div>
-          )}
 
-          {/* LAUNCH VIA Footer - pinned at bottom of main view */}
-          <div className="launch-via-section" ref={dropdownRef}>
-            <div className="launch-via-label">Launch via</div>
-            <div className="launch-via-selector">
+            <div className="hairline-divider" />
+
+            {/* Launch Status Feedback */}
+            {launchStatus && (
+              <div className="launch-status">
+                {(launchStatus.status === 'launching' ||
+                  launchStatus.status === 'waiting_login' ||
+                  launchStatus.status === 'filling_password') && (
+                  <Loader2
+                    size={14}
+                    className="spinning"
+                    style={{ color: 'var(--accent)', flexShrink: 0 }}
+                  />
+                )}
+                {launchStatus.status === 'completed' && (
+                  <CheckCircle
+                    size={14}
+                    style={{ color: 'var(--success)', flexShrink: 0 }}
+                  />
+                )}
+                {launchStatus.status === 'error' && (
+                  <AlertCircle
+                    size={14}
+                    style={{ color: 'var(--error)', flexShrink: 0 }}
+                  />
+                )}
+                <span>{launchStatus.message}</span>
+                {(launchStatus.status === 'waiting_login' ||
+                  launchStatus.status === 'filling_password' ||
+                  launchStatus.status === 'error') &&
+                  launchingId && (
+                    <button
+                      className="btn btn-primary launch-status-btn"
+                      onClick={() => handleTypeNow(launchingId)}
+                      title="Manually fill credentials now (if auto-detection failed)"
+                    >
+                      <Keyboard size={12} />
+                      <span>Type Now</span>
+                    </button>
+                  )}
+              </div>
+            )}
+
+            {/* LAUNCH VIA Footer */}
+            <div className="launch-via-section" ref={dropdownRef}>
+              <div className="launch-via-label">Launch via</div>
               <button
-                className="launch-via-selected"
+                type="button"
+                className={`launch-via-trigger ${dropdownOpen ? 'open' : ''}`}
                 onClick={() => setDropdownOpen(!dropdownOpen)}
                 aria-expanded={dropdownOpen}
                 aria-haspopup="listbox"
-                aria-label={`Current launch target: ${currentTarget?.label}`}
+                aria-label={`Current launch target: ${currentTarget.label}`}
               >
-                <div className="dropdown-selected" style={{display: 'flex', alignItems: 'center', gap: 8, width: '100%'}}>
-                  {currentTarget?.icon}
-                  <span>{currentTarget?.label}</span>
-                </div>
+                <span className="launch-via-selected">
+                  {currentTarget.badge}
+                  <span>{currentTarget.label}</span>
+                </span>
+                <span className="launch-via-chevron" aria-hidden="true">
+                  <ChevronDown
+                    size={16}
+                    className={dropdownOpen ? 'rotated' : ''}
+                  />
+                </span>
               </button>
-              <button
-                className="launch-via-chevron"
-                onClick={() => setDropdownOpen(!dropdownOpen)}
-                aria-label="Open launch target menu"
-              >
-                <ChevronDown size={18} className={dropdownOpen ? 'rotated' : ''} aria-hidden="true" />
-              </button>
-            </div>
-            <div
-              className={`launch-via-dropdown ${dropdownOpen ? 'show' : ''}`}
-              role="listbox"
-              aria-label="Select launch target"
-              aria-hidden={!dropdownOpen}
-            >
-              {LAUNCH_TARGETS.map((target) => (
-                <button
-                  key={target.value}
-                  className={`launch-via-option ${launchTarget === target.value ? 'selected' : ''}`}
-                  onClick={(e) => handleLaunchTargetChange(target.value, e)}
-                  role="option"
-                  aria-selected={launchTarget === target.value}
-                >
-                  {target.icon}
-                  <span>{target.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
 
-        {showTrayTip && (
-          <div
-            className="status-pill show info"
-            role="status"
-            aria-live="polite"
-            style={{ margin: '8px 12px 12px', pointerEvents: 'auto' }}
-          >
-            <div className="status-pill-content">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="16" x2="12" y2="12" />
-                <line x1="12" y1="8" x2="12.01" y2="8" />
-              </svg>
-              <span style={{fontSize: '12px', lineHeight: '1.4', flex: 1}}>
-                <strong>Tip:</strong> Right-click the SwiftRiot icon in your system tray (bottom-right) → "Pin to taskbar" to keep it always visible.
-              </span>
-              <button
-                onClick={() => setShowTrayTip(false)}
-                style={{background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '0 4px'}}
-                aria-label="Dismiss"
+              <div
+                className={`launch-via-dropdown ${dropdownOpen ? 'show' : ''}`}
+                role="listbox"
+                aria-label="Select launch target"
+                aria-hidden={!dropdownOpen}
               >
-                ✕
-              </button>
-            </div>
-          </div>
-        )}
-        </div>
-      </div>
-    )
-  }
-
-  // ===== ADD / EDIT ACCOUNT VIEW =====
-  if (activeView === 'add' || activeView === 'edit') {
-    return (
-      <div className="app" role="application" aria-label="SwiftRiot" ref={mainContentRef}>
-        <div ref={contentRef} style={{display: 'flex', flexDirection: 'column', width: '340px', height: 'fit-content'}}>
-          <div className="header">
-            <div className="header-brand">
-              <Monitor className="header-brand-mark" aria-hidden="true" />
-              <span className="header-brand-text">SwiftRiot</span>
-            </div>
-            <div className="header-actions">
-              <button
-                className="icon-btn close"
-                onClick={handleQuit}
-                aria-label="Quit SwiftRiot"
-                title="Quit"
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          {/* Status Pill */}
-          {statusPill && (
-            <div className="status-pill show" role="status" aria-live="polite">
-              <div className="status-pill-content">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  {statusPill.type === 'success' && <polyline points="20 6 9 17 4 12" />}
-                  {statusPill.type === 'error' && <circle cx="12" cy="12" r="10" />}
-                  {statusPill.type === 'error' && <line x1="15" y1="9" x2="9" y2="15" />}
-                  {statusPill.type === 'error' && <line x1="9" y1="9" x2="15" y2="15" />}
-                  {statusPill.type === 'info' && <circle cx="12" cy="12" r="10" />}
-                  {statusPill.type === 'info' && <line x1="12" y1="16" x2="12" y2="12" />}
-                  {statusPill.type === 'info' && <line x1="12" y1="8" x2="12.01" y2="8" />}
-                </svg>
-                <span>{statusPill.message}</span>
+                {LAUNCH_TARGETS.map((target) => (
+                  <button
+                    key={target.value}
+                    type="button"
+                    className={`launch-via-option ${
+                      launchTarget === target.value ? 'selected' : ''
+                    }`}
+                    onClick={(e) => handleLaunchTargetChange(target.value, e)}
+                    role="option"
+                    aria-selected={launchTarget === target.value}
+                  >
+                    {target.badge}
+                    <span className="launch-via-option-label">{target.label}</span>
+                    {launchTarget === target.value && (
+                      <Check size={14} aria-hidden="true" />
+                    )}
+                  </button>
+                ))}
               </div>
             </div>
-          )}
 
-          <div className="sub-header" ref={addFormRef}>
-            <button className="icon-btn" onClick={goBack} aria-label="Back to accounts">
-              <ArrowLeft size={18} aria-hidden="true" />
-            </button>
-            <h2 className="sub-title">{editingAccount ? 'Edit Account' : 'Add Account'}</h2>
-          </div>
+            {showTrayTip && (
+              <div
+                className="status-pill info"
+                role="status"
+                aria-live="polite"
+                style={{ margin: '0 12px 12px' }}
+              >
+                <div className="status-pill-content">
+                  <Info size={14} className="status-pill-icon" aria-hidden="true" />
+                  <span style={{ fontSize: '11.5px', lineHeight: '1.4', flex: 1 }}>
+                    <strong>Tip:</strong> Pin SwiftRiot in your system tray
+                    (bottom-right) for instant access.
+                  </span>
+                  <button
+                    className="tray-tip-dismiss"
+                    onClick={() => setShowTrayTip(false)}
+                    aria-label="Dismiss"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
 
-          <form id="account-form" onSubmit={handleAddAccount} className="form-section">
-            <div className="form-group">
-              <label htmlFor="label" className="form-label">
-                <Tag size={14} aria-hidden="true" style={{marginRight: 6, verticalAlign: 'middle'}} />
-                Account Label
-              </label>
-              <input
-                type="text"
-                id="label"
-                className="form-input"
-                placeholder="e.g. Main, Smurf, Alt"
-                value={formData.label}
-                onChange={(e) => setFormData(prev => ({ ...prev, label: e.target.value }))}
-                required
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
-              />
-            </div>
-
-            <div style={{display: 'flex', gap: '12px'}}>
-              <div className="form-group" style={{flex: 1}}>
-                <label htmlFor="username" className="form-label">
-                  <User size={14} aria-hidden="true" style={{marginRight: 6, verticalAlign: 'middle'}} />
-                  Username / Email
+        {/* ===== ADD / EDIT ACCOUNT VIEW ===== */}
+        {(activeView === 'add' || activeView === 'edit') && (
+          <>
+            <form
+              id="account-form"
+              ref={addFormRef}
+              onSubmit={handleAddAccount}
+              className="form-section"
+            >
+              <div className="form-group">
+                <label htmlFor="label" className="form-label">
+                  <Tag size={12} aria-hidden="true" />
+                  <span>Account Label</span>
                 </label>
                 <input
                   type="text"
-                  id="username"
+                  id="label"
                   className="form-input"
-                  placeholder="your@email.com"
-                  value={formData.username}
-                  onChange={(e) => setFormData(prev => ({ ...prev, username: e.target.value }))}
+                  placeholder="e.g. Main, Smurf, EUW Alt"
+                  value={formData.label}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, label: e.target.value }))
+                  }
                   required
                   autoComplete="off"
                   autoCorrect="off"
@@ -850,19 +1113,47 @@ function App() {
                   spellCheck={false}
                 />
               </div>
-              <div className="form-group" style={{flex: 1}}>
+
+              <div className="form-group">
+                <label htmlFor="username" className="form-label">
+                  <User size={12} aria-hidden="true" />
+                  <span>Riot Username</span>
+                </label>
+                <input
+                  type="text"
+                  id="username"
+                  className="form-input"
+                  placeholder="Username or email"
+                  value={formData.username}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, username: e.target.value }))
+                  }
+                  required
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                />
+              </div>
+
+              <div className="form-group">
                 <label htmlFor="password" className="form-label">
-                  <Lock size={14} aria-hidden="true" style={{marginRight: 6, verticalAlign: 'middle'}} />
-                  Password
+                  <Lock size={12} aria-hidden="true" />
+                  <span>Password</span>
                 </label>
                 <div className="password-wrapper">
                   <input
                     type={showPassword ? 'text' : 'password'}
                     id="password"
                     className="form-input"
-                    placeholder="••••••••"
+                    placeholder="••••••••••••"
                     value={formData.password}
-                    onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
+                    onChange={(e) =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        password: e.target.value,
+                      }))
+                    }
                     required
                     autoComplete="new-password"
                     autoCorrect="off"
@@ -876,124 +1167,131 @@ function App() {
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                     aria-pressed={showPassword}
                   >
-                    {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                    {showPassword ? (
+                      <EyeOff size={16} aria-hidden="true" />
+                    ) : (
+                      <Eye size={16} aria-hidden="true" />
+                    )}
                   </button>
                 </div>
               </div>
+
+              <div className="security-note">
+                <ShieldCheck size={14} aria-hidden="true" />
+                <span>Encrypted locally using Windows DPAPI.</span>
+              </div>
+            </form>
+
+            <div className="action-bar">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={goBack}
+                style={{ flex: 1 }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="account-form"
+                className="btn btn-primary"
+                disabled={
+                  !formData.label.trim() ||
+                  !formData.username.trim() ||
+                  !formData.password
+                }
+                style={{ flex: 1.4 }}
+              >
+                <Save size={14} aria-hidden="true" />
+                <span>{editingAccount ? 'Save Changes' : 'Save Account'}</span>
+              </button>
             </div>
-
-          </form>
-
-          <div className="action-bar">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={goBack}
-              style={{ flex: 1 }}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              form="account-form"
-              className="btn btn-primary"
-              disabled={!formData.label.trim() || !formData.username.trim() || !formData.password}
-              style={{ flex: 1 }}
-            >
-              <Save size={14} aria-hidden="true" />
-              {editingAccount ? 'Save Changes' : 'Save Account'}
-            </button>
-          </div>
-
-        </div>
-      </div>
-    )
-  }
-
-  // ===== SETTINGS VIEW =====
-  if (activeView === 'settings') {
-    return (
-      <div className="app" role="application" aria-label="SwiftRiot" ref={mainContentRef}>
-        <div ref={contentRef} style={{display: 'flex', flexDirection: 'column', width: '340px', height: 'fit-content'}}>
-        <div className="header">
-          <div className="header-brand">
-            <Monitor className="header-brand-mark" aria-hidden="true" />
-            <span className="header-brand-text">SwiftRiot</span>
-          </div>
-          <div className="header-actions">
-            <button
-              className="icon-btn close"
-              onClick={handleQuit}
-              aria-label="Quit SwiftRiot"
-              title="Quit"
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        {/* Status Pill */}
-        {statusPill && (
-          <div className="status-pill show" role="status" aria-live="polite">
-            <div className="status-pill-content">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                {statusPill.type === 'success' && <polyline points="20 6 9 17 4 12" />}
-                {statusPill.type === 'error' && <circle cx="12" cy="12" r="10" />}
-                {statusPill.type === 'error' && <line x1="15" y1="9" x2="9" y2="15" />}
-                {statusPill.type === 'error' && <line x1="9" y1="9" x2="15" y2="15" />}
-                {statusPill.type === 'info' && <circle cx="12" cy="12" r="10" />}
-                {statusPill.type === 'info' && <line x1="12" y1="16" x2="12" y2="12" />}
-                {statusPill.type === 'info' && <line x1="12" y1="8" x2="12.01" y2="8" />}
-              </svg>
-              <span>{statusPill.message}</span>
-            </div>
-          </div>
+          </>
         )}
 
-        <div className="sub-view">
-          <div className="sub-header">
-            <button className="icon-btn" onClick={goBack} aria-label="Back to accounts">
-              <ArrowLeft size={18} aria-hidden="true" />
-            </button>
-            <h2 className="sub-title">Settings</h2>
-          </div>
-
-          <div style={{flex: 1, overflow: 'auto', padding: '0 12px'}}>
-            <div className="settings-card">
-              <div className="settings-card-header">
-                <div className="settings-card-icon" style={{background: 'var(--accent)', color: 'var(--canvas)'}}>
-                  <Monitor size={20} aria-hidden="true" />
-                </div>
-                <div>
-                  <div className="settings-card-title">SwiftRiot</div>
-                  <div className="settings-card-desc">Version 1.0.0</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Riot API Key Section - SINGLE CARD */}
-            <div className="settings-card" style={{marginTop: '12px'}}>
-              <div className="settings-card-header">
-                <div className="settings-card-icon">
-                  <Key size={18} aria-hidden="true" />
-                </div>
-                <div>
-                  <div className="settings-card-title">Riot API Key</div>
-                  <div className="settings-card-desc">Required to fetch Valorant and League of Legends ranks.</div>
+        {/* ===== SETTINGS VIEW ===== */}
+        {activeView === 'settings' && (
+          <>
+            <div className="settings-scroll">
+              {/* App Info */}
+              <div className="settings-card">
+                <div className="settings-card-header standalone">
+                  <div
+                    className="settings-card-icon"
+                    style={{
+                      background: 'var(--accent-dim)',
+                      borderColor: 'var(--accent-border)',
+                    }}
+                  >
+                    <SwiftRiotMark />
+                  </div>
+                  <div>
+                    <div className="settings-card-title">SwiftRiot</div>
+                    <div className="settings-card-desc">
+                      v0.1.0 · Tray-native Riot switcher
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div className="settings-card-body">
-                <a href="https://developer.riotgames.com/" target="_blank" rel="noopener noreferrer" style={{color: 'var(--accent)', textDecoration: 'none', fontSize: '11px', display: 'block', marginBottom: '12px'}}>
-                  Get your API key here
-                </a>
-                <div className="form-group">
+
+              {/* Auto-hide toggle */}
+              <div className="toggle-row">
+                <div className="toggle-label">
+                  <span className="toggle-title">Auto-hide after launch</span>
+                  <span className="toggle-desc">
+                    Hide popup once Riot Client login completes
+                  </span>
+                </div>
+                <label className="toggle-switch">
+                  <input
+                    type="checkbox"
+                    checked={settings.auto_hide_after_launch}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        auto_hide_after_launch: e.target.checked,
+                      }))
+                    }
+                  />
+                  <span className="toggle-thumb" />
+                </label>
+              </div>
+
+              {/* Riot API Key */}
+              <div className="settings-card">
+                <div className="settings-card-header">
+                  <div className="settings-card-icon">
+                    <Key size={15} aria-hidden="true" />
+                  </div>
+                  <div>
+                    <div className="settings-card-title">Riot API Key</div>
+                    <div className="settings-card-desc">
+                      Optional · Fetch Valorant & LoL ranks
+                    </div>
+                  </div>
+                </div>
+                <div className="settings-card-body">
+                  <a
+                    href="https://developer.riotgames.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="settings-link"
+                  >
+                    <span>Get key from Riot Developer Portal</span>
+                    <ExternalLink size={11} aria-hidden="true" />
+                  </a>
                   <div className="password-wrapper">
                     <input
                       type={showApiKey ? 'text' : 'password'}
                       className="form-input"
                       placeholder="RGAPI-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
                       value={settings.riot_api_key}
-                      onChange={(e) => setSettings(prev => ({ ...prev, riot_api_key: e.target.value }))}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          riot_api_key: e.target.value,
+                        }))
+                      }
                       autoComplete="off"
                     />
                     <button
@@ -1003,89 +1301,101 @@ function App() {
                       aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
                       aria-pressed={showApiKey}
                     >
-                      {showApiKey ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                      {showApiKey ? (
+                        <EyeOff size={16} aria-hidden="true" />
+                      ) : (
+                        <Eye size={16} aria-hidden="true" />
+                      )}
                     </button>
                   </div>
-                </div>
-                <div className="action-bar" style={{marginTop: '8px'}}>
-                  <button
-                    className="btn btn-primary"
-                    style={{ flex: 1 }}
-                    onClick={handleSaveSettings}
-                  >
-                    <Save size={14} aria-hidden="true" />
-                    Save API Key
-                  </button>
-                  <button
-                    className="btn btn-secondary"
-                    onClick={() => {
-                      setSettings(prev => ({ ...prev, riot_api_key: '' }))
-                      invoke('set_riot_api_key', { key: null })
-                      showToast('API key cleared', 'info')
-                    }}
-                    style={{ flex: 1 }}
-                  >
-                    Clear
-                  </button>
-                </div>
-                {settings.riot_api_key && (
-                  <button
-                    className="btn btn-secondary rank-fetch-btn"
-                    onClick={() => handleFetchRanks()}
-                    disabled={fetchingRanks.size > 0}
-                  >
-                    {fetchingRanks.size > 0 ? (
-                      <span style={{display: 'flex', alignItems: 'center', gap: 6}}>
-                        <Loader2 size={14} className="spinning" />
-                        Fetching All Ranks...
-                      </span>
-                    ) : (
-                      'Fetch Ranks for All Accounts'
-                    )}
-                  </button>
-                )}
-              </div>
-            </div>
 
-            {/* Riot Client Path Section - only show if auto-detection failed */}
-            {settings.riot_client_path === 'Not detected' && (
-              <div className="settings-card" style={{marginTop: '12px'}}>
+                  {settings.riot_api_key && (
+                    <div className="settings-inline-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ flex: 1 }}
+                        onClick={() => handleFetchRanks()}
+                        disabled={fetchingRanks.size > 0}
+                      >
+                        {fetchingRanks.size > 0 ? (
+                          <>
+                            <Loader2 size={13} className="spinning" />
+                            <span>Fetching...</span>
+                          </>
+                        ) : (
+                          <>
+                            <RefreshCw size={13} />
+                            <span>Fetch All Ranks</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          setSettings((prev) => ({ ...prev, riot_api_key: '' }))
+                          invoke('set_riot_api_key', { key: null })
+                          showToast('API key cleared', 'info')
+                        }}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Riot Client Path */}
+              <div className="settings-card">
                 <div className="settings-card-header">
                   <div className="settings-card-icon">
-                    <Monitor size={18} aria-hidden="true" />
+                    <Monitor size={15} aria-hidden="true" />
                   </div>
                   <div>
                     <div className="settings-card-title">Riot Client Path</div>
-                    <div className="settings-card-desc">Auto-detection failed. Set a custom path or re-run detection.</div>
+                    <div className="settings-card-desc">
+                      {settings.riot_client_path === 'Not detected'
+                        ? 'Not detected automatically'
+                        : 'Executable located'}
+                    </div>
                   </div>
                 </div>
                 <div className="settings-card-body">
-                  <div className="action-bar" style={{marginBottom: '8px'}}>
+                  <div className="path-pill">{settings.riot_client_path}</div>
+                  <div className="settings-inline-actions">
                     <button
-                      className="btn btn-secondary"
+                      type="button"
+                      className="btn btn-secondary btn-sm"
                       style={{ flex: 1 }}
                       onClick={handleDetectRiotClient}
                       disabled={detectingPath}
                     >
                       {detectingPath ? (
-                        <span style={{display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'center'}}>
-                          <Loader2 size={14} className="spinning" />
-                          Detecting...
-                        </span>
+                        <>
+                          <Loader2 size={13} className="spinning" />
+                          <span>Detecting...</span>
+                        </>
                       ) : (
-                        'Auto-Detect Path'
+                        <>
+                          <RefreshCw size={13} />
+                          <span>Auto-Detect</span>
+                        </>
                       )}
                     </button>
                     <button
-                      className="btn btn-primary"
+                      type="button"
+                      className="btn btn-secondary btn-sm"
                       style={{ flex: 1 }}
                       onClick={async () => {
                         try {
                           const { open } = await import('@tauri-apps/plugin-dialog')
                           const path = await open({
                             title: 'Select RiotClientServices.exe',
-                            filters: [{ name: 'Riot Client Executable', extensions: ['exe'] }],
-                            multiple: false
+                            filters: [
+                              { name: 'Riot Client Executable', extensions: ['exe'] },
+                            ],
+                            multiple: false,
                           })
                           if (path && typeof path === 'string') {
                             handleSetCustomRiotClientPath(path)
@@ -1096,82 +1406,38 @@ function App() {
                         }
                       }}
                     >
-                      Browse...
+                      <FolderOpen size={13} />
+                      <span>Browse...</span>
                     </button>
                   </div>
                 </div>
               </div>
-            )}
-
-            {/* Auto-hide after launch toggle */}
-            <div className="settings-card" style={{marginTop: '12px'}}>
-              <div className="settings-card-header">
-                <div className="settings-card-icon">
-                  <Monitor size={18} aria-hidden="true" />
-                </div>
-                <div>
-                  <div className="settings-card-title">Auto-hide after launch</div>
-                  <div className="settings-card-desc">Hide SwiftRiot automatically once Riot Client login succeeds.</div>
-                </div>
-              </div>
-              <div className="settings-card-body">
-                <div className="toggle-row">
-                  <div className="toggle-label">
-                    <span className="toggle-title">Auto-hide after launch</span>
-                    <span className="toggle-desc">Enabled by default</span>
-                  </div>
-                  <label className="toggle-switch">
-                    <input
-                      type="checkbox"
-                      checked={settings.auto_hide_after_launch}
-                      onChange={(e) => setSettings(prev => ({ ...prev, auto_hide_after_launch: e.target.checked }))}
-                    />
-                    <span className="toggle-thumb" />
-                  </label>
-                </div>
-              </div>
             </div>
 
-            <div style={{marginTop: '16px', paddingTop: '16px', borderTop: '1px solid var(--divider)'}}>
+            <div className="action-bar">
               <button
+                type="button"
                 className="btn btn-secondary"
-                style={{ width: '100%', justifyContent: 'center' }}
-                onClick={handleQuit}
+                onClick={goBack}
+                style={{ flex: 1 }}
               >
-                <X size={16} aria-hidden="true" />
-                Quit SwiftRiot
+                Back
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleSaveSettings}
+                style={{ flex: 1.4 }}
+              >
+                <Save size={14} aria-hidden="true" />
+                <span>Save Settings</span>
               </button>
             </div>
-          </div>
-
-          <div className="action-bar">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={goBack}
-              style={{ flex: 1 }}
-            >
-              <ArrowLeft size={14} aria-hidden="true" style={{marginRight: 6}} />
-              Back
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={handleSaveSettings}
-              style={{ flex: 1 }}
-            >
-              <Save size={14} aria-hidden="true" />
-              Save Settings
-            </button>
-          </div>
-        </div>
-
-        </div>
+          </>
+        )}
       </div>
-    )
-  }
-
-  return null
+    </div>
+  )
 }
 
 export default App
