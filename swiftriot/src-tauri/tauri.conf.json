@@ -13,8 +13,8 @@
     "windows": [
       {
         "title": "SwiftRiot",
-        "width": 340,
-        "height": 380,
+        "width": 316,
+        "height": 360,
         "resizable": false,
         "decorations": false,
         "transparent": true,

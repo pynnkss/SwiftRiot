@@ -1,33 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#303030"/>
-      <stop offset="100%" style="stop-color:#1a1a1a"/>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#12160a"/>
+      <stop offset="100%" stop-color="#070809"/>
     </linearGradient>
-    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#612E78"/>
-      <stop offset="100%" style="stop-color:#7a3a9a"/>
-    </linearGradient>
+    <radialGradient id="aura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#d4ff00" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#d4ff00" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect width="256" height="256" rx="32" fill="url(#bg)"/>
-  <rect width="256" height="256" rx="32" fill="none" stroke="url(#accent)" stroke-width="2" opacity="0.3"/>
-
-  <!-- Monitor shape -->
-  <rect x="64" y="48" width="128" height="96" rx="8" fill="url(#accent)" opacity="0.15"/>
-  <rect x="64" y="48" width="128" height="96" rx="8" fill="none" stroke="url(#accent)" stroke-width="2"/>
-
-  <!-- Screen content - account switcher -->
-  <circle cx="128" cy="96" r="24" fill="url(#accent)" opacity="0.2"/>
-  <circle cx="128" cy="96" r="18" fill="url(#accent)"/>
-  <circle cx="128" cy="96" r="8" fill="#303030"/>
-
-  <!-- Switch arrows -->
-  <path d="M 100 110 L 128 138 L 156 110" fill="none" stroke="url(#accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.8"/>
-  <path d="M 100 146 L 128 118 L 156 146" fill="none" stroke="url(#accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.8"/>
-
-  <!-- Small indicator dots -->
-  <circle cx="96" cy="72" r="6" fill="url(#accent)" opacity="0.6"/>
-  <circle cx="160" cy="72" r="6" fill="#3a3a3a"/>
-  <circle cx="96" cy="156" r="6" fill="#3a3a3a"/>
-  <circle cx="160" cy="156" r="6" fill="url(#accent)" opacity="0.6"/>
+  <rect x="12" y="12" width="232" height="232" rx="58" fill="url(#bgGrad)"/>
+  <rect x="12" y="12" width="232" height="232" rx="58" fill="url(#aura)"/>
+  <rect x="18" y="18" width="220" height="220" rx="54" stroke="#d4ff00" stroke-opacity="0.92" stroke-width="13"/>
+  <path d="M139 41L62 142H124L115 215L194 114H132L139 41Z" fill="#d4ff00" stroke="#d4ff00" stroke-width="6" stroke-linejoin="round"/>
 </svg>
