@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   AlertCircle,
   ArrowLeft,
@@ -481,7 +480,11 @@ function App() {
         setConfirmDeleteEdit(false)
         return
       }
-      if (activeView !== 'main') goBack()
+      if (activeView !== 'main') {
+        goBack()
+      } else {
+        invoke('hide_window').catch(() => {})
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -515,7 +518,7 @@ function App() {
         if (payload.status === 'completed' && autoHideAfterLaunchRef.current) {
           if (autoHideTimerRef.current) clearTimeout(autoHideTimerRef.current)
           autoHideTimerRef.current = setTimeout(() => {
-            getCurrentWindow().hide().catch(() => {})
+            invoke('hide_window').catch(() => {})
           }, 650)
         }
       }
@@ -619,7 +622,7 @@ function App() {
       if (!container) return
       const contentHeight = Math.ceil(container.offsetHeight)
       await invoke('resize_window_anchored', { logicalHeight: contentHeight }).catch(() => {})
-      await getCurrentWindow().show().catch(() => {})
+      await invoke('show_window').catch(() => {})
       windowShownRef.current = true
     }
     showWindow()

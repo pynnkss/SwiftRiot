@@ -184,7 +184,8 @@ fn fill_credentials_uia(
             }
             let width = rect.right - rect.left;
             let height = rect.bottom - rect.top;
-            if width > 300 && height > 300 && unsafe { IsWindowVisible(hwnd).as_bool() } {
+            let min_dim = if attempt <= 32 { 480 } else { 300 };
+            if width >= min_dim && height >= min_dim && unsafe { IsWindowVisible(hwnd).as_bool() } {
                 riot_hwnd = Some(hwnd);
                 write_launch_log(&format!(
                     "Found new Riot Client window: hwnd={:?} {}x{}",
@@ -293,9 +294,13 @@ fn try_fill_via_uia(hwnd: HWND, username: &str, password: &str) -> Result<(), St
             .map_err(|e| format!("CreateTrueCondition failed: {:?}", e))?
     };
 
+    let mut target_hwnd = hwnd;
     let mut filled_fields = false;
     for _attempt in 0..24 {
-        let Ok(root) = (unsafe { automation.ElementFromHandle(hwnd) }) else {
+        if let Some(latest) = find_riot_client_window() {
+            target_hwnd = latest;
+        }
+        let Ok(root) = (unsafe { automation.ElementFromHandle(target_hwnd) }) else {
             thread::sleep(Duration::from_millis(250));
             continue;
         };
@@ -351,7 +356,10 @@ fn try_fill_via_uia(hwnd: HWND, username: &str, password: &str) -> Result<(), St
     // Wait briefly for React to enable the Sign In button after ValuePattern input events
     thread::sleep(Duration::from_millis(180));
     for _attempt in 0..10 {
-        let Ok(root) = (unsafe { automation.ElementFromHandle(hwnd) }) else {
+        if let Some(latest) = find_riot_client_window() {
+            target_hwnd = latest;
+        }
+        let Ok(root) = (unsafe { automation.ElementFromHandle(target_hwnd) }) else {
             thread::sleep(Duration::from_millis(150));
             continue;
         };
