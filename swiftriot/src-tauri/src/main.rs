@@ -387,17 +387,6 @@ async fn launch_account(
 }
 
 #[tauri::command]
-async fn fill_credentials_now(username: String, password: String) -> Result<(), String> {
-    automation::send_ctrl_a_backspace()?;
-    automation::type_text_via_sendinput(&username)?;
-    std::thread::sleep(Duration::from_millis(100));
-    automation::send_ctrl_a_backspace()?;
-    automation::type_text_via_sendinput(&password)?;
-    std::thread::sleep(Duration::from_millis(100));
-    automation::press_enter()
-}
-
-#[tauri::command]
 async fn get_local_api_status() -> Result<LocalApiStatus, String> {
     Ok(LocalApiStatus {
         riot_client_connected: ranks::read_riot_lockfile().is_some(),
@@ -637,7 +626,6 @@ pub fn run() {
             update_account,
             delete_account,
             launch_account,
-            fill_credentials_now,
             load_accounts,
             show_window,
             hide_window,

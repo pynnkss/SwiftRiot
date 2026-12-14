@@ -515,7 +515,7 @@ fn send_vk(vk: VIRTUAL_KEY) -> Result<(), String> {
     Ok(())
 }
 
-pub fn send_ctrl_a_backspace() -> Result<(), String> {
+fn send_ctrl_a_backspace() -> Result<(), String> {
     let vk_ctrl = VIRTUAL_KEY(0x11);
     let vk_a = VIRTUAL_KEY(0x41);
     let vk_back = VIRTUAL_KEY(0x08);
@@ -534,7 +534,7 @@ pub fn send_ctrl_a_backspace() -> Result<(), String> {
     Ok(())
 }
 
-pub fn type_text_via_sendinput(text: &str) -> Result<(), String> {
+fn type_text_via_sendinput(text: &str) -> Result<(), String> {
     let mut inputs = Vec::with_capacity(text.chars().count() * 2);
     for ch in text.chars() {
         for flags in [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP] {
@@ -557,10 +557,6 @@ pub fn type_text_via_sendinput(text: &str) -> Result<(), String> {
         return Err(format!("SendInput failed: typed {} of {} events", sent, inputs.len()));
     }
     Ok(())
-}
-
-pub fn press_enter() -> Result<(), String> {
-    send_vk(VK_RETURN)
 }
 
 fn find_riot_client_window() -> Option<HWND> {

@@ -1109,14 +1109,6 @@ html, body, #root {
   color: rgba(var(--accent-rgb), 0.72);
 }
 
-/* === LAUNCH STATUS ACTION === */
-.launch-status-btn {
-  padding: 0 10px;
-  height: 26px;
-  border-radius: 7px;
-  font-size: 11px;
-}
-
 /* === FORM STYLES === */
 .form-section {
   flex: 1;

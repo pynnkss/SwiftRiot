@@ -10,7 +10,6 @@ import {
   ChevronDown,
   Edit2,
   Info,
-  Keyboard,
   Play,
   Plus,
   RefreshCw,
@@ -371,39 +370,6 @@ function App() {
         setLaunchStatus(null)
         setLaunchingId(null)
       }, 3200)
-    }
-  }
-
-  const handleTypeNow = async (accountId: number) => {
-    const account = accounts.find((a) => a.id === accountId)
-    if (!account) return
-
-    setLaunchStatus({
-      accountId,
-      status: 'waiting_login',
-      message: 'Filling credentials manually...',
-      progress: 70,
-    })
-    try {
-      await invoke('fill_credentials_now', {
-        username: account.username,
-        password: account.password,
-      })
-      setLaunchStatus({
-        accountId,
-        status: 'completed',
-        message: 'Credentials filled manually',
-        progress: 100,
-      })
-      showToast('Credentials filled', 'success')
-    } catch (e) {
-      showToast('Manual fill failed', 'error')
-      setLaunchStatus({
-        accountId,
-        status: 'error',
-        message: e instanceof Error ? e.message : String(e),
-        progress: 100,
-      })
     }
   }
 
@@ -913,23 +879,6 @@ function App() {
                           </div>
                         ) : null}
                       </div>
-
-                      {hasCardLaunch &&
-                        (launchStatus?.status === 'waiting_login' ||
-                          launchStatus?.status === 'filling_password' ||
-                          launchStatus?.status === 'error') && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              handleTypeNow(account.id)
-                            }}
-                            className="btn btn-primary launch-status-btn"
-                            title="Manually fill credentials now"
-                          >
-                            <Keyboard size={11} />
-                            <span>Type</span>
-                          </button>
-                        )}
 
                       <div className="account-ranks">
                         {showValIcon && (
