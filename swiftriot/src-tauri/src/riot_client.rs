@@ -380,6 +380,7 @@ pub fn terminate_existing_riot_processes() {
         "RiotClientUx.exe",
         "RiotClientUxRender.exe",
         "LeagueClient.exe",
+        "VALORANT.exe",
         "VALORANT-Win64-Shipping.exe",
         "RiotClientElectron.exe",
     ];

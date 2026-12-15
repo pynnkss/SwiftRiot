@@ -278,6 +278,10 @@ function App() {
     localStorage.setItem('swiftriot_launch_mode', mode)
     try {
       await invoke('set_launch_mode', { mode })
+      if (mode === 'game' && launchTarget === 'riotclient') {
+        await invoke('set_launch_target', { target: 'valorant' })
+        setLaunchTarget('valorant')
+      }
     } catch (e) {
       console.error('Failed to persist launch mode:', e)
     }

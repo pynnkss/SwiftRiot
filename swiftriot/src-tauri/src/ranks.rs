@@ -521,6 +521,107 @@ pub async fn is_riot_client_authenticated() -> bool {
         .unwrap_or(false)
 }
 
+/// Triggers game launch via Riot Client's local product-launcher API (falling back to CLI).
+async fn request_local_product_launch(target: LaunchTarget, app: &AppHandle) -> Result<(), String> {
+    let (product_id, custom_args): (&str, Option<Vec<&str>>) = match target {
+        LaunchTarget::RiotClient => return Ok(()),
+        LaunchTarget::Valorant => ("valorant", None),
+        LaunchTarget::LeagueOfLegends => ("league_of_legends", None),
+        LaunchTarget::TeamfightTactics => ("league_of_legends", Some(vec!["--launch-mode=tft"])),
+    };
+
+    if let Some(lockfile) = read_riot_lockfile() {
+        let base_url = format!("{}://127.0.0.1:{}", lockfile.protocol, lockfile.port);
+        let credentials =
+            base64::engine::general_purpose::STANDARD.encode(format!("riot:{}", lockfile.password));
+        let auth_header = format!("Basic {}", credentials);
+
+        if let Ok(client) = reqwest::Client::builder()
+            .danger_accept_invalid_certs(true)
+            .timeout(Duration::from_secs(5))
+            .build()
+        {
+            let elig_url = format!(
+                "{}/product-launcher/v1/products/{}/patchlines/live/eligibility",
+                base_url, product_id
+            );
+            let eligible = match client
+                .get(&elig_url)
+                .header("Authorization", &auth_header)
+                .send()
+                .await
+            {
+                Ok(resp) if resp.status().is_success() => {
+                    resp.json::<bool>().await.unwrap_or(false)
+                }
+                _ => false,
+            };
+
+            if !eligible {
+                return Err(format!("Product {} not eligible for launch yet", product_id));
+            }
+
+            let ctx_url = format!("{}/rnet-lifecycle/v1/product-context", base_url);
+            let _ = client
+                .put(&ctx_url)
+                .header("Authorization", &auth_header)
+                .json(&serde_json::json!({
+                    "productId": product_id,
+                    "patchlineId": "live",
+                    "willAutoLaunch": true
+                }))
+                .send()
+                .await;
+
+            let launch_url = format!(
+                "{}/product-launcher/v1/products/{}/patchlines/live",
+                base_url, product_id
+            );
+            let body = match custom_args {
+                Some(args) => serde_json::json!({ "customLaunchArgs": args }),
+                None => serde_json::json!({}),
+            };
+            match client
+                .post(&launch_url)
+                .header("Authorization", &auth_header)
+                .json(&body)
+                .send()
+                .await
+            {
+                Ok(resp) if resp.status().is_success() => {
+                    let resp_text = resp.text().await.unwrap_or_default();
+                    write_launch_log(&format!(
+                        "Local product-launcher launched {:?} ({})",
+                        target,
+                        resp_text.trim()
+                    ));
+                    return Ok(());
+                }
+                Ok(resp) => {
+                    let status = resp.status();
+                    let err_body = resp.text().await.unwrap_or_default();
+                    write_launch_log(&format!(
+                        "Local product-launcher returned {} for {:?}: {}",
+                        status,
+                        target,
+                        err_body.trim()
+                    ));
+                }
+                Err(e) => {
+                    write_launch_log(&format!(
+                        "Local product-launcher request error for {:?}: {}",
+                        target, e
+                    ));
+                }
+            }
+        }
+    }
+
+    riot_client::launch_game_via_riot_client(target, app)?;
+    write_launch_log(&format!("Fallback CLI triggered game launch for {:?}", target));
+    Ok(())
+}
+
 /// Ensures the selected game launches after Riot Client finishes authenticating,
 /// in case Riot Client landed on its launcher hub instead of auto-starting the game.
 pub fn spawn_post_login_game_launch(account_id: u32, target: LaunchTarget, app: AppHandle) {
@@ -530,6 +631,7 @@ pub fn spawn_post_login_game_launch(account_id: u32, target: LaunchTarget, app: 
 
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(3)).await;
+        let mut launch_requests = 0u32;
 
         for _attempt in 1..=45 {
             let still_active = APP_STATE
@@ -544,27 +646,36 @@ pub fn spawn_post_login_game_launch(account_id: u32, target: LaunchTarget, app: 
 
             if riot_client::is_game_process_running(target) {
                 write_launch_log(&format!(
-                    "Game process already running for {:?}; post-login launch not needed",
+                    "Game process running for {:?}; post-login launcher complete",
                     target
                 ));
                 return;
             }
 
             if is_riot_client_authenticated().await {
-                tokio::time::sleep(Duration::from_millis(2500)).await;
-                if !riot_client::is_game_process_running(target) {
-                    match riot_client::launch_game_via_riot_client(target, &app) {
-                        Ok(()) => write_launch_log(&format!(
-                            "Triggered post-login game launch for {:?}",
-                            target
-                        )),
-                        Err(e) => write_launch_log(&format!(
-                            "Post-login game launch failed for {:?}: {}",
-                            target, e
-                        )),
+                if launch_requests == 0 {
+                    tokio::time::sleep(Duration::from_millis(2000)).await;
+                    if riot_client::is_game_process_running(target) {
+                        return;
                     }
                 }
-                return;
+
+                match request_local_product_launch(target, &app).await {
+                    Ok(()) => {
+                        launch_requests += 1;
+                        if launch_requests >= 3 {
+                            return;
+                        }
+                        tokio::time::sleep(Duration::from_secs(4)).await;
+                        continue;
+                    }
+                    Err(e) => {
+                        write_launch_log(&format!(
+                            "Waiting to launch {:?}: {}",
+                            target, e
+                        ));
+                    }
+                }
             }
 
             tokio::time::sleep(Duration::from_millis(1500)).await;
