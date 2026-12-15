@@ -33,6 +33,7 @@ import {
   ActionFeedback,
   ActiveView,
   FormData,
+  LaunchMode,
   LaunchStatus,
   LaunchTarget,
   LocalApiStatus,
@@ -67,6 +68,8 @@ function App() {
       show_username: localStorage.getItem('swiftriot_show_username') !== 'false',
       launch_on_startup: false,
       accent_color: savedAccent,
+      launch_mode:
+        localStorage.getItem('swiftriot_launch_mode') === 'launcher' ? 'launcher' : 'game',
     }
   })
   const [hexInput, setHexInput] = useState(() => settings.accent_color)
@@ -130,6 +133,7 @@ function App() {
 
       const detectedPath = await invoke<string | null>('get_riot_client_path_cmd')
       const startupEnabled = await invoke<boolean>('get_launch_on_startup').catch(() => false)
+      const storedLaunchMode = await invoke<LaunchMode>('get_launch_mode').catch(() => null)
       const storedAccent = await invoke<string | null>('get_accent_color').catch(() => null)
       const resolvedAccent =
         normalizeHex(storedAccent || '') ||
@@ -141,12 +145,21 @@ function App() {
 
       const autoHide = localStorage.getItem('swiftriot_auto_hide')
       const showUsername = localStorage.getItem('swiftriot_show_username')
+      const localLaunchMode = localStorage.getItem('swiftriot_launch_mode')
+      const resolvedLaunchMode: LaunchMode =
+        storedLaunchMode === 'launcher' || storedLaunchMode === 'game'
+          ? storedLaunchMode
+          : localLaunchMode === 'launcher'
+            ? 'launcher'
+            : 'game'
+      localStorage.setItem('swiftriot_launch_mode', resolvedLaunchMode)
 
       setSettings((prev) => ({
         ...prev,
         riot_client_path: detectedPath || 'Not detected',
         launch_on_startup: startupEnabled,
         accent_color: resolvedAccent,
+        launch_mode: resolvedLaunchMode,
         auto_hide_after_launch:
           autoHide !== null ? autoHide === 'true' : prev.auto_hide_after_launch,
         show_username:
@@ -260,6 +273,16 @@ function App() {
     }
   }
 
+  const handleSelectLaunchMode = async (mode: LaunchMode) => {
+    setSettings((prev) => ({ ...prev, launch_mode: mode }))
+    localStorage.setItem('swiftriot_launch_mode', mode)
+    try {
+      await invoke('set_launch_mode', { mode })
+    } catch (e) {
+      console.error('Failed to persist launch mode:', e)
+    }
+  }
+
   const handleToggleStartup = async (enabled: boolean) => {
     setSettings((prev) => ({ ...prev, launch_on_startup: enabled }))
     try {
@@ -351,7 +374,9 @@ function App() {
     setLaunchStatus({
       accountId: account.id,
       status: 'launching',
-      message: `Opening ${currentTarget.label}...`,
+      message: `Opening ${
+        settings.launch_mode === 'launcher' ? 'Riot Client' : currentTarget.label
+      }...`,
       progress: 12,
     })
 
@@ -1103,6 +1128,7 @@ function App() {
             detectFeedback={detectFeedback}
             settingsScrollRef={settingsScrollRef}
             onSelectAccentColor={handleSelectAccentColor}
+            onSelectLaunchMode={handleSelectLaunchMode}
             onToggleStartup={handleToggleStartup}
             onFetchRanks={() => handleFetchRanks()}
             onDetectRiotClient={handleDetectRiotClient}

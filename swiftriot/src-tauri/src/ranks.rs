@@ -13,7 +13,7 @@ use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
-use crate::{save_accounts, write_launch_log, APP_STATE};
+use crate::{riot_client, save_accounts, write_launch_log, LaunchTarget, APP_STATE};
 
 pub struct RiotLockfile {
     pub port: String,
@@ -487,6 +487,89 @@ pub async fn fetch_lol_rank_via_local_api() -> Result<String, String> {
     }
 
     Ok("Unranked".to_string())
+}
+
+pub async fn is_riot_client_authenticated() -> bool {
+    let Some(lockfile) = read_riot_lockfile() else {
+        return false;
+    };
+    let base_url = format!("{}://127.0.0.1:{}", lockfile.protocol, lockfile.port);
+    let credentials =
+        base64::engine::general_purpose::STANDARD.encode(format!("riot:{}", lockfile.password));
+    let Ok(client) = reqwest::Client::builder()
+        .danger_accept_invalid_certs(true)
+        .timeout(Duration::from_secs(3))
+        .build()
+    else {
+        return false;
+    };
+    let Ok(resp) = client
+        .get(format!("{}/entitlements/v1/token", base_url))
+        .header("Authorization", format!("Basic {}", credentials))
+        .send()
+        .await
+    else {
+        return false;
+    };
+    if !resp.status().is_success() {
+        return false;
+    }
+    resp.json::<serde_json::Value>()
+        .await
+        .ok()
+        .and_then(|j| j["accessToken"].as_str().map(|s| !s.is_empty()))
+        .unwrap_or(false)
+}
+
+/// Ensures the selected game launches after Riot Client finishes authenticating,
+/// in case Riot Client landed on its launcher hub instead of auto-starting the game.
+pub fn spawn_post_login_game_launch(account_id: u32, target: LaunchTarget, app: AppHandle) {
+    if target == LaunchTarget::RiotClient {
+        return;
+    }
+
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+
+        for _attempt in 1..=45 {
+            let still_active = APP_STATE
+                .accounts
+                .lock()
+                .ok()
+                .and_then(|accs| accs.iter().find(|a| a.id == account_id).map(|a| a.active))
+                .unwrap_or(false);
+            if !still_active {
+                return;
+            }
+
+            if riot_client::is_game_process_running(target) {
+                write_launch_log(&format!(
+                    "Game process already running for {:?}; post-login launch not needed",
+                    target
+                ));
+                return;
+            }
+
+            if is_riot_client_authenticated().await {
+                tokio::time::sleep(Duration::from_millis(2500)).await;
+                if !riot_client::is_game_process_running(target) {
+                    match riot_client::launch_game_via_riot_client(target, &app) {
+                        Ok(()) => write_launch_log(&format!(
+                            "Triggered post-login game launch for {:?}",
+                            target
+                        )),
+                        Err(e) => write_launch_log(&format!(
+                            "Post-login game launch failed for {:?}: {}",
+                            target, e
+                        )),
+                    }
+                }
+                return;
+            }
+
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+        }
+    });
 }
 
 pub fn spawn_post_login_rank_fetch(account_id: u32, app: AppHandle) {

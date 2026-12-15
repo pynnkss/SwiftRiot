@@ -1609,6 +1609,99 @@ html, body, #root {
   line-height: 1.4;
 }
 
+/* === LAUNCH MODE SELECTOR === */
+.launch-mode-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.launch-mode-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 10px;
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+  transition:
+    border-color var(--transition-fast),
+    background var(--transition-fast),
+    box-shadow 200ms ease,
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.launch-mode-option:hover {
+  border-color: var(--surface-border-hover);
+  background: var(--surface-hover);
+}
+
+.launch-mode-option:active {
+  transform: scale(0.985);
+}
+
+.launch-mode-option.active {
+  background:
+    radial-gradient(95% 145% at 0% 50%, rgba(var(--accent-rgb), 0.12) 0%, transparent 65%),
+    var(--surface-elevated);
+  border-color: var(--accent-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 12px rgba(var(--accent-rgb), 0.12);
+}
+
+.launch-mode-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--secondary-surface);
+  border: 1px solid var(--secondary-border);
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.launch-mode-option.active .launch-mode-icon {
+  background: var(--accent-dim);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.launch-mode-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.launch-mode-title {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.launch-mode-option.active .launch-mode-title {
+  color: var(--accent);
+}
+
+.launch-mode-desc {
+  font-family: var(--font-ui);
+  font-weight: 400;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* === TOGGLE SWITCH === */
 .toggle-row {
   display: flex;

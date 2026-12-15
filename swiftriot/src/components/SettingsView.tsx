@@ -3,13 +3,14 @@ import {
   AlertCircle,
   Check,
   FolderOpen,
+  Gamepad2,
   Monitor,
   Palette,
   Power,
   RefreshCw,
 } from 'lucide-react'
 import { ACCENT_PRESETS, normalizeHex } from '../theme'
-import { ActionFeedback, LocalApiStatus, SettingsState } from '../types'
+import { ActionFeedback, LaunchMode, LocalApiStatus, SettingsState } from '../types'
 
 interface SettingsViewProps {
   settings: SettingsState
@@ -24,6 +25,7 @@ interface SettingsViewProps {
   detectFeedback: ActionFeedback | null
   settingsScrollRef: React.RefObject<HTMLDivElement>
   onSelectAccentColor: (hex: string) => void
+  onSelectLaunchMode: (mode: LaunchMode) => void
   onToggleStartup: (enabled: boolean) => void
   onFetchRanks: () => void
   onDetectRiotClient: () => void
@@ -50,6 +52,7 @@ export function SettingsView({
   detectFeedback,
   settingsScrollRef,
   onSelectAccentColor,
+  onSelectLaunchMode,
   onToggleStartup,
   onFetchRanks,
   onDetectRiotClient,
@@ -136,6 +139,40 @@ export function SettingsView({
               <span className="hex-picker-tag">HEX</span>
             </div>
           </div>
+        </div>
+
+        <div className="settings-group-label">Launch Behavior</div>
+        <div className="launch-mode-grid" role="radiogroup" aria-label="Launch mode">
+          <button
+            type="button"
+            className={`launch-mode-option ${settings.launch_mode === 'game' ? 'active' : ''}`}
+            onClick={() => onSelectLaunchMode('game')}
+            role="radio"
+            aria-checked={settings.launch_mode === 'game'}
+          >
+            <span className="launch-mode-icon">
+              <Gamepad2 size={14} aria-hidden="true" />
+            </span>
+            <span className="launch-mode-text">
+              <span className="launch-mode-title">Open Game</span>
+              <span className="launch-mode-desc">Sign in &amp; launch game</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className={`launch-mode-option ${settings.launch_mode === 'launcher' ? 'active' : ''}`}
+            onClick={() => onSelectLaunchMode('launcher')}
+            role="radio"
+            aria-checked={settings.launch_mode === 'launcher'}
+          >
+            <span className="launch-mode-icon">
+              <Monitor size={14} aria-hidden="true" />
+            </span>
+            <span className="launch-mode-text">
+              <span className="launch-mode-title">Launcher Only</span>
+              <span className="launch-mode-desc">Riot Client only</span>
+            </span>
+          </button>
         </div>
 
         <div className="settings-group-label">Preferences</div>

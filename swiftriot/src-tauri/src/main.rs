@@ -55,6 +55,14 @@ pub enum LaunchTarget {
     TeamfightTactics,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LaunchMode {
+    #[default]
+    Game,
+    Launcher,
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 struct StoredAccount {
     id: u32,
@@ -88,6 +96,7 @@ pub struct AppState {
     pub next_id: Arc<Mutex<u32>>,
     pub last_shown: Arc<Mutex<Option<std::time::Instant>>>,
     pub launch_target: Arc<Mutex<LaunchTarget>>,
+    pub launch_mode: Arc<Mutex<LaunchMode>>,
     pub last_tray_click: Arc<Mutex<Option<std::time::Instant>>>,
     pub last_outside_click_hide: Arc<Mutex<Option<std::time::Instant>>>,
     pub is_launching: Arc<Mutex<bool>>,
@@ -99,7 +108,8 @@ pub static APP_STATE: Lazy<AppState> = Lazy::new(|| AppState {
     accounts: Arc::new(Mutex::new(Vec::new())),
     next_id: Arc::new(Mutex::new(1)),
     last_shown: Arc::new(Mutex::new(None)),
-    launch_target: Arc::new(Mutex::new(LaunchTarget::RiotClient)),
+    launch_target: Arc::new(Mutex::new(LaunchTarget::Valorant)),
+    launch_mode: Arc::new(Mutex::new(LaunchMode::Game)),
     last_tray_click: Arc::new(Mutex::new(None)),
     last_outside_click_hide: Arc::new(Mutex::new(None)),
     is_launching: Arc::new(Mutex::new(false)),
@@ -311,9 +321,24 @@ async fn get_launch_target() -> Result<LaunchTarget, String> {
 }
 
 #[tauri::command]
-async fn set_launch_target(target: LaunchTarget) -> Result<(), String> {
+async fn set_launch_target(target: LaunchTarget, app: AppHandle) -> Result<(), String> {
     *APP_STATE.launch_target.lock().map_err(|e| e.to_string())? = target;
-    Ok(())
+    let store = app.store("settings.json").map_err(|e| e.to_string())?;
+    store.set("launch_target", serde_json::json!(target));
+    store.save().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_launch_mode() -> Result<LaunchMode, String> {
+    Ok(*APP_STATE.launch_mode.lock().map_err(|e| e.to_string())?)
+}
+
+#[tauri::command]
+async fn set_launch_mode(mode: LaunchMode, app: AppHandle) -> Result<(), String> {
+    *APP_STATE.launch_mode.lock().map_err(|e| e.to_string())? = mode;
+    let store = app.store("settings.json").map_err(|e| e.to_string())?;
+    store.set("launch_mode", serde_json::json!(mode));
+    store.save().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -358,6 +383,8 @@ async fn launch_account(
         .cloned()
         .ok_or_else(|| "Account not found".to_string())?;
 
+    let launch_mode = *APP_STATE.launch_mode.lock().map_err(|e| e.to_string())?;
+
     if let Ok(mut launching) = APP_STATE.is_launching.lock() {
         *launching = true;
     }
@@ -365,7 +392,9 @@ async fn launch_account(
     let app_clone = app.clone();
     tokio::spawn(async move {
         let app_for_err = app_clone.clone();
-        if let Err(e) = automation::launch_and_login(&account, resolved_target, app_clone).await {
+        if let Err(e) =
+            automation::launch_and_login(&account, resolved_target, launch_mode, app_clone).await
+        {
             if let Ok(mut completed_at) = APP_STATE.last_launch_completed.lock() {
                 *completed_at = Some(std::time::Instant::now());
             }
@@ -384,6 +413,9 @@ async fn launch_account(
         }
     });
 
+    if launch_mode == LaunchMode::Game && resolved_target != LaunchTarget::RiotClient {
+        ranks::spawn_post_login_game_launch(id, resolved_target, app.clone());
+    }
     ranks::spawn_post_login_rank_fetch(id, app);
     Ok(())
 }
@@ -614,6 +646,8 @@ pub fn run() {
             get_accounts,
             get_launch_target,
             set_launch_target,
+            get_launch_mode,
+            set_launch_mode,
             get_local_api_status,
             fetch_account_ranks,
             fetch_all_ranks,
@@ -644,13 +678,30 @@ pub fn run() {
 
             let theme_handle = app_handle.clone();
             let startup_accent = tauri::async_runtime::block_on(async move {
-                theme_handle
-                    .store("settings.json")
-                    .ok()
-                    .and_then(|s| s.get("accent_color"))
-                    .and_then(|v| serde_json::from_value::<String>(v).ok())
-                    .filter(|c| tray::parse_hex_rgb(c).is_some())
-                    .unwrap_or_else(|| "#d4ff00".to_string())
+                if let Ok(s) = theme_handle.store("settings.json") {
+                    if let Some(target) = s
+                        .get("launch_target")
+                        .and_then(|v| serde_json::from_value::<LaunchTarget>(v).ok())
+                    {
+                        if let Ok(mut t) = APP_STATE.launch_target.lock() {
+                            *t = target;
+                        }
+                    }
+                    if let Some(mode) = s
+                        .get("launch_mode")
+                        .and_then(|v| serde_json::from_value::<LaunchMode>(v).ok())
+                    {
+                        if let Ok(mut m) = APP_STATE.launch_mode.lock() {
+                            *m = mode;
+                        }
+                    }
+                    s.get("accent_color")
+                        .and_then(|v| serde_json::from_value::<String>(v).ok())
+                        .filter(|c| tray::parse_hex_rgb(c).is_some())
+                        .unwrap_or_else(|| "#d4ff00".to_string())
+                } else {
+                    "#d4ff00".to_string()
+                }
             });
 
             if let Some(window) = app.get_webview_window("main") {

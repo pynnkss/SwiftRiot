@@ -32,7 +32,7 @@ use crate::riot_client::{
     get_launch_args, get_launch_target_name, get_riot_client_path, prepare_riot_login_preserve_tdid,
     terminate_existing_riot_processes,
 };
-use crate::{write_launch_log, Account, LaunchTarget, APP_STATE};
+use crate::{write_launch_log, Account, LaunchMode, LaunchTarget, APP_STATE};
 
 const KEYEVENTF_KEYDOWN: KEYBD_EVENT_FLAGS = KEYBD_EVENT_FLAGS(0x0000);
 
@@ -53,6 +53,7 @@ impl Drop for LaunchStateGuard {
 pub async fn launch_and_login(
     account: &Account,
     target: LaunchTarget,
+    launch_mode: LaunchMode,
     app: AppHandle,
 ) -> Result<(), String> {
     let _client_path = get_riot_client_path(Some(&app)).ok_or_else(|| {
@@ -61,7 +62,11 @@ pub async fn launch_and_login(
             get_launch_target_name(target)
         )
     })?;
-    let target_name = get_launch_target_name(target);
+    let target_name = if launch_mode == LaunchMode::Launcher {
+        "Riot Client"
+    } else {
+        get_launch_target_name(target)
+    };
 
     if let Ok(mut launching) = APP_STATE.is_launching.lock() {
         *launching = true;
@@ -89,6 +94,7 @@ pub async fn launch_and_login(
             &username_clone,
             &password_clone,
             target,
+            launch_mode,
             &app_for_thread,
         ) {
             Ok(()) => serde_json::json!({
@@ -115,6 +121,7 @@ fn fill_credentials_uia(
     username: &str,
     password: &str,
     target: LaunchTarget,
+    launch_mode: LaunchMode,
     app: &AppHandle,
 ) -> Result<(), String> {
     unsafe {
@@ -122,10 +129,11 @@ fn fill_credentials_uia(
     }
 
     write_launch_log(&format!(
-        "fill_credentials_uia started: username_len={}, password_len={}, target={:?}",
+        "fill_credentials_uia started: username_len={}, password_len={}, target={:?}, mode={:?}",
         username.len(),
         password.len(),
-        target
+        target,
+        launch_mode
     ));
 
     terminate_existing_riot_processes();
@@ -133,11 +141,15 @@ fn fill_credentials_uia(
     prepare_riot_login_preserve_tdid();
 
     let client_path = get_riot_client_path(Some(app)).ok_or("Riot Client not found")?;
-    let launch_args = get_launch_args(target);
-    let cmd = if launch_args.is_empty() {
-        format!("{} --force-renderer-accessibility", client_path)
+    let launch_args = if launch_mode == LaunchMode::Game {
+        get_launch_args(target)
     } else {
-        format!("{} {} --force-renderer-accessibility", client_path, launch_args)
+        ""
+    };
+    let cmd = if launch_args.is_empty() {
+        format!("\"{}\" --force-renderer-accessibility", client_path)
+    } else {
+        format!("\"{}\" {} --force-renderer-accessibility", client_path, launch_args)
     };
 
     let _ = app.emit(

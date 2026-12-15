@@ -4,6 +4,8 @@ export type LaunchTarget =
   | 'leagueoflegends'
   | 'teamfighttactics'
 
+export type LaunchMode = 'game' | 'launcher'
+
 export type ActiveView = 'main' | 'add' | 'edit' | 'settings'
 
 export interface Account {
@@ -50,6 +52,7 @@ export interface SettingsState {
   show_username: boolean
   launch_on_startup: boolean
   accent_color: string
+  launch_mode: LaunchMode
 }
 
 export interface ToastState {

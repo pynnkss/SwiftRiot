@@ -311,6 +311,68 @@ pub fn prepare_riot_login_preserve_tdid() {
     }
 }
 
+/// Returns `true` if any process whose lowercase executable name matches `targets` is running.
+pub fn any_process_running(targets: &[&str]) -> bool {
+    let mut found = false;
+    unsafe {
+        if let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+            let mut entry = PROCESSENTRY32W {
+                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            if Process32FirstW(snapshot, &mut entry).is_ok() {
+                loop {
+                    let len = entry
+                        .szExeFile
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(entry.szExeFile.len());
+                    let exe = String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase();
+                    if targets.iter().any(|t| exe == t.to_lowercase()) {
+                        found = true;
+                        break;
+                    }
+                    if Process32NextW(snapshot, &mut entry).is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = CloseHandle(snapshot);
+        }
+    }
+    found
+}
+
+/// Checks whether the target game process is already running.
+pub fn is_game_process_running(target: LaunchTarget) -> bool {
+    match target {
+        LaunchTarget::RiotClient => true,
+        LaunchTarget::Valorant => {
+            any_process_running(&["VALORANT-Win64-Shipping.exe", "VALORANT.exe"])
+        }
+        LaunchTarget::LeagueOfLegends | LaunchTarget::TeamfightTactics => {
+            any_process_running(&["LeagueClient.exe", "LeagueClientUx.exe"])
+        }
+    }
+}
+
+/// Tells the running, authenticated Riot Client to launch the selected game.
+pub fn launch_game_via_riot_client(target: LaunchTarget, app: &AppHandle) -> Result<(), String> {
+    let args_str = get_launch_args(target);
+    if args_str.is_empty() {
+        return Ok(());
+    }
+    let client_path =
+        get_riot_client_path(Some(app)).ok_or_else(|| "Riot Client path not found".to_string())?;
+    let args: Vec<&str> = args_str.split_whitespace().collect();
+    std::process::Command::new(&client_path)
+        .args(&args)
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .spawn()
+        .map_err(|e| format!("Failed to spawn Riot Client game launch: {}", e))?;
+    Ok(())
+}
+
 /// Forcefully terminates existing Riot / League / Valorant processes and waits until exited.
 pub fn terminate_existing_riot_processes() {
     let targets = [
@@ -334,34 +396,7 @@ pub fn terminate_existing_riot_processes() {
 
     for _ in 0..10 {
         std::thread::sleep(std::time::Duration::from_millis(200));
-        let mut any_running = false;
-        unsafe {
-            if let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
-                let mut entry = PROCESSENTRY32W {
-                    dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
-                    ..Default::default()
-                };
-                if Process32FirstW(snapshot, &mut entry).is_ok() {
-                    loop {
-                        let len = entry
-                            .szExeFile
-                            .iter()
-                            .position(|&c| c == 0)
-                            .unwrap_or(entry.szExeFile.len());
-                        let exe = String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase();
-                        if targets.iter().any(|t| exe == t.to_lowercase()) {
-                            any_running = true;
-                            break;
-                        }
-                        if Process32NextW(snapshot, &mut entry).is_err() {
-                            break;
-                        }
-                    }
-                }
-                let _ = CloseHandle(snapshot);
-            }
-        }
-        if !any_running {
+        if !any_process_running(&targets) {
             break;
         }
     }
