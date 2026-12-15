@@ -1,7 +1,8 @@
+use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DwmEnableBlurBehindWindow, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
     DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY,
@@ -15,10 +16,13 @@ use windows::Win32::System::Registry::{
     REG_VALUE_TYPE,
 };
 use windows::Win32::UI::Controls::MARGINS;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::Shell::{SHAppBarMessage, ABM_GETTASKBARPOS, APPBARDATA};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_LAYERED,
+    GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, SetWindowLongPtrW, SetWindowPos, WindowFromPoint, GA_ROOTOWNER,
+    GWL_EXSTYLE, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, WS_EX_LAYERED,
 };
 
 use crate::APP_STATE;
@@ -281,4 +285,93 @@ fn calculate_tray_anchored_position(
             Ok((phys_x, phys_y))
         }
     }
+}
+
+/// Hides the popup whenever the user clicks anywhere outside its window bounds,
+/// even if the popup is currently unfocused (e.g. after Riot Client took focus).
+pub fn spawn_outside_click_watcher(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut prev_down = false;
+        let own_pid = std::process::id();
+
+        loop {
+            let Some(window) = app.get_webview_window("main") else {
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            };
+
+            if !window.is_visible().unwrap_or(false) {
+                prev_down = false;
+                std::thread::sleep(Duration::from_millis(200));
+                continue;
+            }
+
+            let any_down = unsafe {
+                let l = (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0;
+                let r = (GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0;
+                l || r
+            };
+
+            if any_down && !prev_down {
+                let within_open_grace = APP_STATE
+                    .last_shown
+                    .lock()
+                    .ok()
+                    .and_then(|g| *g)
+                    .map(|t| t.elapsed() < Duration::from_millis(350))
+                    .unwrap_or(false)
+                    || APP_STATE
+                        .last_tray_click
+                        .lock()
+                        .ok()
+                        .and_then(|g| *g)
+                        .map(|t| t.elapsed() < Duration::from_millis(350))
+                        .unwrap_or(false);
+
+                if !within_open_grace {
+                    if let Ok(hwnd_wrap) = window.hwnd() {
+                        let main_hwnd = HWND(hwnd_wrap.0 as *mut _);
+                        let mut pt = POINT::default();
+                        let mut rect = RECT::default();
+                        let got_pos = unsafe { GetCursorPos(&mut pt).is_ok() };
+                        let got_rect = unsafe { GetWindowRect(main_hwnd, &mut rect).is_ok() };
+
+                        if got_pos && got_rect {
+                            let inside_window = pt.x >= rect.left
+                                && pt.x < rect.right
+                                && pt.y >= rect.top
+                                && pt.y < rect.bottom;
+
+                            if !inside_window {
+                                let owned_popup = unsafe {
+                                    let hit_hwnd = WindowFromPoint(pt);
+                                    let mut hit_pid: u32 = 0;
+                                    if !hit_hwnd.0.is_null() {
+                                        GetWindowThreadProcessId(hit_hwnd, Some(&mut hit_pid));
+                                    }
+                                    let fg = GetForegroundWindow();
+                                    (!hit_hwnd.0.is_null()
+                                        && (hit_pid == own_pid
+                                            || GetAncestor(hit_hwnd, GA_ROOTOWNER) == main_hwnd))
+                                        || (!fg.0.is_null()
+                                            && fg != main_hwnd
+                                            && GetAncestor(fg, GA_ROOTOWNER) == main_hwnd)
+                                };
+
+                                if !owned_popup {
+                                    if let Ok(mut guard) = APP_STATE.last_outside_click_hide.lock() {
+                                        *guard = Some(std::time::Instant::now());
+                                    }
+                                    let _ = window.hide();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            prev_down = any_down;
+            std::thread::sleep(Duration::from_millis(35));
+        }
+    });
 }

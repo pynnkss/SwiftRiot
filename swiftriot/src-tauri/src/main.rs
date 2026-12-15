@@ -89,6 +89,7 @@ pub struct AppState {
     pub last_shown: Arc<Mutex<Option<std::time::Instant>>>,
     pub launch_target: Arc<Mutex<LaunchTarget>>,
     pub last_tray_click: Arc<Mutex<Option<std::time::Instant>>>,
+    pub last_outside_click_hide: Arc<Mutex<Option<std::time::Instant>>>,
     pub is_launching: Arc<Mutex<bool>>,
     pub last_launch_completed: Arc<Mutex<Option<std::time::Instant>>>,
     pub last_logical_height: Arc<Mutex<f64>>,
@@ -100,6 +101,7 @@ pub static APP_STATE: Lazy<AppState> = Lazy::new(|| AppState {
     last_shown: Arc::new(Mutex::new(None)),
     launch_target: Arc::new(Mutex::new(LaunchTarget::RiotClient)),
     last_tray_click: Arc::new(Mutex::new(None)),
+    last_outside_click_hide: Arc::new(Mutex::new(None)),
     is_launching: Arc::new(Mutex::new(false)),
     last_launch_completed: Arc::new(Mutex::new(None)),
     last_logical_height: Arc::new(Mutex::new(360.0)),
@@ -677,6 +679,8 @@ pub fn run() {
                 }
             });
 
+            tray::spawn_outside_click_watcher(app_handle.clone());
+
             let tray_menu = tray::create_tray_menu(&app_handle)?;
             let tray_icon = tray::build_accent_tray_icon(&startup_accent);
             let _tray = TrayIconBuilder::with_id("main")
@@ -698,6 +702,17 @@ pub fn run() {
                         ..
                     } = event
                     {
+                        if APP_STATE
+                            .last_outside_click_hide
+                            .lock()
+                            .ok()
+                            .and_then(|g| *g)
+                            .map(|t| t.elapsed() < Duration::from_millis(450))
+                            .unwrap_or(false)
+                        {
+                            return;
+                        }
+
                         {
                             let mut last_click = APP_STATE.last_tray_click.lock().unwrap();
                             let now = std::time::Instant::now();
