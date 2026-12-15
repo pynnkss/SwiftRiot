@@ -277,10 +277,7 @@ fn try_sendinput_login(username: &str, password: &str) -> bool {
     }
     thread::sleep(Duration::from_millis(200));
 
-    if !unsafe { is_foreground_riot_window() } || send_vk(VK_RETURN).is_err() {
-        return false;
-    }
-    true
+    (unsafe { is_foreground_riot_window() }) && send_vk(VK_RETURN).is_ok()
 }
 
 fn try_fill_via_uia(hwnd: HWND, username: &str, password: &str) -> Result<(), String> {

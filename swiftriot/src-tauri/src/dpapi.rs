@@ -5,14 +5,14 @@ use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectDat
 /// Encrypts a UTF-8 string using Windows DPAPI (`CryptProtectData`) and returns base64.
 pub fn encrypt(data: &str) -> Result<String, String> {
     let bytes = data.as_bytes();
-    let mut data_in = CRYPT_INTEGER_BLOB {
+    let data_in = CRYPT_INTEGER_BLOB {
         cbData: bytes.len() as u32,
         pbData: bytes.as_ptr() as *mut u8,
     };
     let mut data_out = CRYPT_INTEGER_BLOB::default();
 
     unsafe {
-        CryptProtectData(&mut data_in, None, None, None, None, 0, &mut data_out)
+        CryptProtectData(&data_in, None, None, None, None, 0, &mut data_out)
             .map_err(|e| format!("CryptProtectData failed: {:?}", e))?;
         let encrypted = std::slice::from_raw_parts(data_out.pbData, data_out.cbData as usize).to_vec();
         let _ = LocalFree(Some(HLOCAL(data_out.pbData as *mut _)));
@@ -26,14 +26,14 @@ pub fn decrypt(encrypted_b64: &str) -> Result<String, String> {
         .decode(encrypted_b64)
         .map_err(|e| format!("Base64 decode failed: {}", e))?;
 
-    let mut data_in = CRYPT_INTEGER_BLOB {
+    let data_in = CRYPT_INTEGER_BLOB {
         cbData: encrypted_bytes.len() as u32,
         pbData: encrypted_bytes.as_ptr() as *mut u8,
     };
     let mut data_out = CRYPT_INTEGER_BLOB::default();
 
     unsafe {
-        CryptUnprotectData(&mut data_in, None, None, None, None, 0, &mut data_out)
+        CryptUnprotectData(&data_in, None, None, None, None, 0, &mut data_out)
             .map_err(|e| format!("CryptUnprotectData failed: {:?}", e))?;
         let decrypted_bytes = std::slice::from_raw_parts(data_out.pbData, data_out.cbData as usize);
         let decrypted = String::from_utf8(decrypted_bytes.to_vec())

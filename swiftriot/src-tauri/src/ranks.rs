@@ -293,8 +293,7 @@ pub async fn fetch_valorant_rank_via_local_api() -> Result<(i32, String), String
         if let Some(max_tier) = seasonal_map
             .values()
             .filter_map(|s| s.get("CompetitiveTier").and_then(|v| v.as_i64()))
-            .filter(|t| *t >= 3)
-            .last()
+            .rfind(|t| *t >= 3)
         {
             let t = max_tier as i32;
             return Ok((t, format_valorant_tier(t)));
@@ -587,7 +586,7 @@ pub async fn refresh_active_local_ranks(app: &AppHandle, only_if_missing: bool) 
     };
 
     let now_ts = unix_now();
-    let is_stale = last_updated.map_or(true, |t| now_ts.saturating_sub(t) > 120);
+    let is_stale = last_updated.is_none_or(|t| now_ts.saturating_sub(t) > 120);
 
     let need_val = !only_if_missing || !has_val || is_stale;
     let need_lol = (!only_if_missing || !has_lol || is_stale) && read_lcu_lockfile().is_some();

@@ -1,38 +1,23 @@
 # SwiftRiot
 
-**Switch Riot accounts in one click.** A minimal tray-native app for Valorant and League of Legends players with multiple accounts.
+Fast Windows system-tray Riot account switcher with encrypted credentials, one-click login for Valorant/LoL/TFT, and automatic local rank syncing.
 
 ## Features
 
-- 🎯 **One-click switch** — Click tray icon, pick account, launch game instantly
-- ⚡ **Sub-3-second launch** — Opens Riot Client, types credentials, starts game
-- 🔒 **Local-only credentials** — Stored in Windows Credential Manager (DPAPI), no cloud
-- 🎮 **Valorant + LoL** — Both games supported with region selection
-- 🎨 **Minimal tray-native UI** — #303030 / #612E78 theme, feels like Windows 11
-- 📦 **Portable .exe** — No installer, no admin rights, runs from anywhere
-
-## Screenshots
-
-*(Add screenshots here)*
-
-## Download
-
-Latest release: [GitHub Releases](https://github.com/yourusername/swiftriot/releases)
-
-## Usage
-
-1. Download `SwiftRiot.exe` from releases
-2. Run it — appears in system tray (bottom-right)
-3. Click tray icon → "Add account" → enter label, email, password, pick game/region
-4. Click any account to switch and launch that game
+- **System-tray popup** — Launches from the Windows tray above the taskbar and hides automatically when clicking outside or after login completes.
+- **One-click account switching** — Supports launching **Riot Client**, **Valorant**, **League of Legends**, or **Teamfight Tactics** while preserving Riot `tdid` session files to minimize email OTP prompts.
+- **Foreground & background auto-fill** — Uses `SendInput` when Riot Client is focused and falls back to Windows UI Automation (`IUIAutomationValuePattern` + `IUIAutomationInvokePattern`) if Riot Client loses focus.
+- **Local-only credential storage** — Passwords are encrypted locally with Windows DPAPI (`CryptProtectData`) and never sent to any external server.
+- **Automatic local rank syncing** — Reads Valorant and League of Legends ranks directly from the local Riot Client & LCU APIs with rank badge icons and no Riot developer API key required.
+- **Customizable OLED theme** — Preset accent colors plus a hex color picker that updates the UI and system tray icon live, Windows startup toggle, and customizable card details.
 
 ## Building from Source
 
 ### Prerequisites
 
+- Windows 10 / 11
 - Node.js 18+
-- Rust 1.75+
-- Tauri CLI: `cargo install tauri-cli`
+- Rust toolchain (stable)
 
 ### Build
 
@@ -42,32 +27,14 @@ npm install
 npm run tauri:build
 ```
 
-Output: `src-tauri/target/release/bundle/msi/` or portable `.exe` in `src-tauri/target/release/`
+Outputs are written to `swiftriot/src-tauri/target/release/swiftriot.exe` and installers under `swiftriot/src-tauri/target/release/bundle/`.
 
 ## Architecture
 
-- **Frontend**: React 18 + TypeScript + Vite
-- **Backend**: Rust + Tauri 2
-- **Storage**: Windows Credential Manager via DPAPI
-- **Automation**: Windows UI Automation (SendInput) for Riot Client login
+- **Frontend**: React 18, TypeScript, Vite (`swiftriot/src/`)
+- **Backend**: Rust, Tauri 2 (`swiftriot/src-tauri/src/`)
+- **Security**: Windows DPAPI encrypted local store (`accounts.json` in `%APPDATA%\com.swiftriot.app`)
 
-## Security
+## Repository
 
-- Credentials encrypted in Windows Credential Manager
-- No network requests, no telemetry, no accounts
-- Open source — audit the code yourself
-
-## Known Limitations
-
-- Windows only (macOS/Linux not supported)
-- Requires Riot Client installed in default location
-- 2FA must be handled manually (app types password only)
-- SmartScreen warning on first run (unsigned)
-
-## License
-
-MIT — free forever, build audience first
-
-## Contributing
-
-Issues and PRs welcome. See `CONTRIBUTING.md` for guidelines.
+- Source: [pynnkss/SwiftRiot](https://github.com/pynnkss/SwiftRiot)

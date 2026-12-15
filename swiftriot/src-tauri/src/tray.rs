@@ -45,7 +45,7 @@ pub fn build_accent_tray_icon(hex: &str) -> tauri::image::Image<'static> {
     let base: &[u8] = include_bytes!("../icons/tray_64x64.rgba");
     let (tr, tg, tb) = parse_hex_rgb(hex).unwrap_or((212, 255, 0));
     let mut out = Vec::with_capacity(base.len());
-    for chunk in base.chunks_exact(4) {
+    for &chunk in base.as_chunks::<4>().0 {
         let a = chunk[3];
         if a == 0 {
             out.extend_from_slice(&[0, 0, 0, 0]);
